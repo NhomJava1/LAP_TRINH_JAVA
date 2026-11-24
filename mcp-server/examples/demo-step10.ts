@@ -7,6 +7,18 @@ const BASE_URL = (process.env.OCTAPOINT_BASE_URL ?? 'http://localhost:8080').rep
 const ADMIN_EMAIL = process.env.OCTAPOINT_ADMIN_EMAIL ?? 'admin@octapoint.io';
 const ADMIN_PASSWORD = process.env.OCTAPOINT_ADMIN_PASSWORD ?? 'admin123';
 
+function firstTextContent(result: unknown): string {
+  if (typeof result !== 'object' || result === null || !('content' in result)) {
+    return '';
+  }
+  const content = (result as { content?: unknown }).content;
+  if (!Array.isArray(content) || content.length === 0) {
+    return '';
+  }
+  const first = content[0] as { text?: unknown } | undefined;
+  return typeof first?.text === 'string' ? first.text : '';
+}
+
 async function jsonPost(path: string, body: unknown, token?: string) {
   const res = await fetch(`${BASE_URL}${path}`, {
     method: 'POST',
@@ -95,22 +107,22 @@ async function main() {
   console.log('[2] MCP tools exposed:', tools.tools.map((t) => t.name));
 
   const rulesRes = await mcpClient.callTool({ name: 'get_tenant_rules', arguments: {} });
-  console.log('[3] get_tenant_rules:', (rulesRes.content[0] as { text: string }).text);
+  console.log('[3] get_tenant_rules:', firstTextContent(rulesRes));
 
   const summaryRes = await mcpClient.callTool({ name: 'get_tenant_summary', arguments: {} });
-  console.log('[4] get_tenant_summary:', (summaryRes.content[0] as { text: string }).text);
+  console.log('[4] get_tenant_summary:', firstTextContent(summaryRes));
 
   const balanceRes = await mcpClient.callTool({
     name: 'get_customer_balance',
     arguments: { customerId: 'MCP_CUST_1' },
   });
-  console.log('[5] get_customer_balance:', (balanceRes.content[0] as { text: string }).text);
+  console.log('[5] get_customer_balance:', firstTextContent(balanceRes));
 
   const historyRes = await mcpClient.callTool({
     name: 'list_customer_transactions',
     arguments: { customerId: 'MCP_CUST_1' },
   });
-  console.log('[6] list_customer_transactions:', (historyRes.content[0] as { text: string }).text);
+  console.log('[6] list_customer_transactions:', firstTextContent(historyRes));
 
   // 4. Verify READ-only API key cannot bypass backend scope enforcement
   try {

@@ -86,4 +86,39 @@ module octapoint_move::octapoint_tests {
         };
         test_scenario::end(scenario);
     }
+
+    #[test]
+    fun test_anchor_ledger_hash_succeeds() {
+        let mut scenario = test_scenario::begin(@0xA);
+        {
+            let ctx = test_scenario::ctx(&mut scenario);
+            let mut balance = octapoint::create_balance_for_testing(ctx);
+            let admin_cap = octapoint::create_admin_cap_for_testing(ctx);
+
+            octapoint::issue(&admin_cap, &mut balance, 200);
+            let hash_32 = x"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            octapoint::anchor_ledger_hash(&admin_cap, &balance, hash_32, 5);
+
+            octapoint::destroy_balance_for_testing(balance);
+            octapoint::destroy_admin_cap_for_testing(admin_cap);
+        };
+        test_scenario::end(scenario);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = 3)]
+    fun test_anchor_ledger_hash_rejects_invalid_length() {
+        let mut scenario = test_scenario::begin(@0xA);
+        {
+            let ctx = test_scenario::ctx(&mut scenario);
+            let balance = octapoint::create_balance_for_testing(ctx);
+            let admin_cap = octapoint::create_admin_cap_for_testing(ctx);
+
+            octapoint::anchor_ledger_hash(&admin_cap, &balance, b"short", 1);
+
+            octapoint::destroy_balance_for_testing(balance);
+            octapoint::destroy_admin_cap_for_testing(admin_cap);
+        };
+        test_scenario::end(scenario);
+    }
 }

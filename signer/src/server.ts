@@ -3,11 +3,14 @@ import { config } from './config.js';
 import {
   anchorHash,
   batchIssue,
+  createAccount,
   isConfigured,
   issue,
   keypair,
   readOnChainBalance,
   redeem,
+  settleIssue,
+  settleRedeem,
   SignerUnconfiguredError,
 } from './sui.js';
 
@@ -26,6 +29,9 @@ app.get('/health', (_request, response) => {
   response.json({
     status: 'UP',
     configured: isConfigured,
+    contractVersion: config.contractVersion,
+    redeemEnabled: config.redeemEnabled,
+    anchorEnabled: config.anchorEnabled,
     address: keypair ? keypair.toSuiAddress() : null,
   });
 });
@@ -117,6 +123,86 @@ app.post('/internal/anchor', async (request, response) => {
     }
     console.error('Sui anchor failed', error instanceof Error ? error.message : 'unknown error');
     response.status(502).json({ error: 'Sui anchor transaction failed' });
+  }
+});
+
+app.post('/internal/accounts', async (request, response) => {
+  const tenantId = request.body?.tenantId;
+  const customerId = request.body?.customerId;
+  if (typeof tenantId !== 'string' || !tenantId.trim() || typeof customerId !== 'string' || !customerId.trim()) {
+    response.status(400).json({ error: 'tenantId and customerId are required' });
+    return;
+  }
+
+  try {
+    response.json(await createAccount(tenantId, customerId));
+  } catch (error) {
+    if (error instanceof SignerUnconfiguredError) {
+      response.status(503).json({ error: error.message });
+      return;
+    }
+    console.error('Sui create_account failed', error instanceof Error ? error.message : 'unknown error');
+    response.status(502).json({ error: 'Sui create_account transaction failed' });
+  }
+});
+
+app.post('/internal/accounts/:accountObjectId/settle-issue', async (request, response) => {
+  const accountObjectId = request.params.accountObjectId;
+  const amount = request.body?.amount;
+  const expectedSeq = request.body?.expectedSeq;
+  const eventId = request.body?.eventId;
+  if (
+    !accountObjectId ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    !Number.isSafeInteger(expectedSeq) ||
+    expectedSeq < 0 ||
+    typeof eventId !== 'string' ||
+    !eventId.trim()
+  ) {
+    response.status(400).json({ error: 'amount (>0), expectedSeq (>=0), and eventId are required' });
+    return;
+  }
+
+  try {
+    response.json(await settleIssue(accountObjectId, BigInt(amount), BigInt(expectedSeq), eventId));
+  } catch (error) {
+    if (error instanceof SignerUnconfiguredError) {
+      response.status(503).json({ error: error.message });
+      return;
+    }
+    console.error('Sui settle_issue failed', error instanceof Error ? error.message : 'unknown error');
+    response.status(502).json({ error: 'Sui settle_issue transaction failed' });
+  }
+});
+
+app.post('/internal/accounts/:accountObjectId/settle-redeem', async (request, response) => {
+  const accountObjectId = request.params.accountObjectId;
+  const amount = request.body?.amount;
+  const expectedSeq = request.body?.expectedSeq;
+  const eventId = request.body?.eventId;
+  if (
+    !accountObjectId ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    !Number.isSafeInteger(expectedSeq) ||
+    expectedSeq < 0 ||
+    typeof eventId !== 'string' ||
+    !eventId.trim()
+  ) {
+    response.status(400).json({ error: 'amount (>0), expectedSeq (>=0), and eventId are required' });
+    return;
+  }
+
+  try {
+    response.json(await settleRedeem(accountObjectId, BigInt(amount), BigInt(expectedSeq), eventId));
+  } catch (error) {
+    if (error instanceof SignerUnconfiguredError) {
+      response.status(503).json({ error: error.message });
+      return;
+    }
+    console.error('Sui settle_redeem failed', error instanceof Error ? error.message : 'unknown error');
+    response.status(502).json({ error: 'Sui settle_redeem transaction failed' });
   }
 });
 

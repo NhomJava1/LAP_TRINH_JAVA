@@ -2,7 +2,12 @@ import { SuiGrpcClient } from '@mysten/sui/grpc';
 import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { Transaction } from '@mysten/sui/transactions';
-import { config } from './config.js';
+import { config, type SignerConfig } from './config.js';
+
+export type SuiTxConfig = Pick<
+  SignerConfig,
+  'packageId' | 'moduleName' | 'adminCapId' | 'balanceId' | 'redeemEnabled' | 'anchorEnabled'
+>;
 
 export const suiClient = new SuiGrpcClient({
   network: 'testnet',
@@ -79,41 +84,176 @@ async function executeAndNormalize(signer: Ed25519Keypair, transaction: Transact
   };
 }
 
-export async function issue(amount: bigint) {
+export function buildIssueTx(amount: bigint, cfg: SuiTxConfig = config): Transaction {
   if (amount <= 0n) throw new Error('amount must be positive');
-  const signer = assertConfigured();
-
   const transaction = new Transaction();
   transaction.setGasBudget(10_000_000);
   transaction.moveCall({
-    target: `${config.packageId}::${config.moduleName}::issue`,
+    target: `${cfg.packageId}::${cfg.moduleName}::issue`,
     arguments: [
-      transaction.object(config.adminCapId),
-      transaction.object(config.balanceId),
+      transaction.object(cfg.adminCapId),
+      transaction.object(cfg.balanceId),
       transaction.pure.u64(amount),
     ],
   });
-
-  return executeAndNormalize(signer, transaction);
+  return transaction;
 }
 
-export async function batchIssue(amounts: bigint[]) {
+export function buildBatchIssueTx(amounts: bigint[], cfg: SuiTxConfig = config): Transaction {
   if (!amounts.length) throw new Error('amounts must not be empty');
-  const signer = assertConfigured();
-
   const transaction = new Transaction();
   transaction.setGasBudget(Math.max(10_000_000, amounts.length * 5_000_000));
-  const adminCap = transaction.object(config.adminCapId);
-  const balanceObj = transaction.object(config.balanceId);
+  const adminCap = transaction.object(cfg.adminCapId);
+  const balanceObj = transaction.object(cfg.balanceId);
 
   for (const amount of amounts) {
     if (amount <= 0n) throw new Error('every amount must be positive');
     transaction.moveCall({
-      target: `${config.packageId}::${config.moduleName}::issue`,
+      target: `${cfg.packageId}::${cfg.moduleName}::issue`,
       arguments: [adminCap, balanceObj, transaction.pure.u64(amount)],
     });
   }
+  return transaction;
+}
 
+export function buildRedeemTx(amount: bigint, cfg: SuiTxConfig = config): Transaction {
+  if (amount <= 0n) throw new Error('amount must be positive');
+  const transaction = new Transaction();
+  transaction.setGasBudget(10_000_000);
+
+  if (cfg.redeemEnabled) {
+    transaction.moveCall({
+      target: `${cfg.packageId}::${cfg.moduleName}::redeem`,
+      arguments: [
+        transaction.object(cfg.adminCapId),
+        transaction.object(cfg.balanceId),
+        transaction.pure.u64(amount),
+      ],
+    });
+  } else {
+    transaction.moveCall({
+      target: `${cfg.packageId}::${cfg.moduleName}::balance`,
+      arguments: [transaction.object(cfg.balanceId)],
+    });
+  }
+  return transaction;
+}
+
+export function buildAnchorHashTx(batchHash: string, entryCount: number, cfg: SuiTxConfig = config): Transaction {
+  if (!batchHash || !/^[0-9a-fA-F]{64}$/.test(batchHash)) {
+    throw new Error('batchHash must be a 64-char SHA-256 hex string');
+  }
+  if (!Number.isSafeInteger(entryCount) || entryCount < 0) {
+    throw new Error('entryCount must be a non-negative safe integer');
+  }
+
+  const transaction = new Transaction();
+  transaction.setGasBudget(10_000_000);
+
+  if (cfg.anchorEnabled) {
+    const hashBytes = Array.from(Buffer.from(batchHash, 'hex'));
+    transaction.moveCall({
+      target: `${cfg.packageId}::${cfg.moduleName}::anchor_ledger_hash`,
+      arguments: [
+        transaction.object(cfg.adminCapId),
+        transaction.object(cfg.balanceId),
+        transaction.pure.vector('u8', hashBytes),
+        transaction.pure.u64(BigInt(entryCount)),
+      ],
+    });
+  } else {
+    transaction.moveCall({
+      target: `${cfg.packageId}::${cfg.moduleName}::balance`,
+      arguments: [transaction.object(cfg.balanceId)],
+    });
+  }
+  return transaction;
+}
+
+export function buildCreateAccountTx(
+  tenantId: string,
+  customerId: string,
+  cfg: SuiTxConfig = config,
+): Transaction {
+  if (!tenantId || !tenantId.trim()) throw new Error('tenantId is required');
+  if (!customerId || !customerId.trim()) throw new Error('customerId is required');
+
+  const transaction = new Transaction();
+  transaction.setGasBudget(10_000_000);
+  transaction.moveCall({
+    target: `${cfg.packageId}::${cfg.moduleName}::create_account`,
+    arguments: [
+      transaction.object(cfg.adminCapId),
+      transaction.pure.vector('u8', Array.from(Buffer.from(tenantId.trim(), 'utf8'))),
+      transaction.pure.vector('u8', Array.from(Buffer.from(customerId.trim(), 'utf8'))),
+    ],
+  });
+  return transaction;
+}
+
+export function buildSettleIssueTx(
+  accountObjectId: string,
+  amount: bigint,
+  expectedSeq: bigint,
+  eventId: string,
+  cfg: SuiTxConfig = config,
+): Transaction {
+  if (!accountObjectId || !accountObjectId.trim()) throw new Error('accountObjectId is required');
+  if (amount <= 0n) throw new Error('amount must be positive');
+  if (expectedSeq < 0n) throw new Error('expectedSeq must be non-negative');
+  if (!eventId || !eventId.trim()) throw new Error('eventId is required');
+
+  const transaction = new Transaction();
+  transaction.setGasBudget(10_000_000);
+  transaction.moveCall({
+    target: `${cfg.packageId}::${cfg.moduleName}::settle_issue`,
+    arguments: [
+      transaction.object(cfg.adminCapId),
+      transaction.object(accountObjectId.trim()),
+      transaction.pure.u64(amount),
+      transaction.pure.u64(expectedSeq),
+      transaction.pure.vector('u8', Array.from(Buffer.from(eventId.trim(), 'utf8'))),
+    ],
+  });
+  return transaction;
+}
+
+export function buildSettleRedeemTx(
+  accountObjectId: string,
+  amount: bigint,
+  expectedSeq: bigint,
+  eventId: string,
+  cfg: SuiTxConfig = config,
+): Transaction {
+  if (!accountObjectId || !accountObjectId.trim()) throw new Error('accountObjectId is required');
+  if (amount <= 0n) throw new Error('amount must be positive');
+  if (expectedSeq < 0n) throw new Error('expectedSeq must be non-negative');
+  if (!eventId || !eventId.trim()) throw new Error('eventId is required');
+
+  const transaction = new Transaction();
+  transaction.setGasBudget(10_000_000);
+  transaction.moveCall({
+    target: `${cfg.packageId}::${cfg.moduleName}::settle_redeem`,
+    arguments: [
+      transaction.object(cfg.adminCapId),
+      transaction.object(accountObjectId.trim()),
+      transaction.pure.u64(amount),
+      transaction.pure.u64(expectedSeq),
+      transaction.pure.vector('u8', Array.from(Buffer.from(eventId.trim(), 'utf8'))),
+    ],
+  });
+  return transaction;
+}
+
+export async function issue(amount: bigint) {
+  const transaction = buildIssueTx(amount);
+  const signer = assertConfigured();
+  return executeAndNormalize(signer, transaction);
+}
+
+export async function batchIssue(amounts: bigint[]) {
+  const transaction = buildBatchIssueTx(amounts);
+  const signer = assertConfigured();
   const normalized = await executeAndNormalize(signer, transaction);
   return {
     ...normalized,
@@ -122,29 +262,26 @@ export async function batchIssue(amounts: bigint[]) {
 }
 
 export async function redeem(amount: bigint) {
-  if (amount <= 0n) throw new Error('amount must be positive');
+  const transaction = buildRedeemTx(amount);
   const signer = assertConfigured();
+  return executeAndNormalize(signer, transaction);
+}
 
-  const transaction = new Transaction();
-  transaction.setGasBudget(10_000_000);
+export async function createAccount(tenantId: string, customerId: string) {
+  const transaction = buildCreateAccountTx(tenantId, customerId);
+  const signer = assertConfigured();
+  return executeAndNormalize(signer, transaction);
+}
 
-  if (config.redeemEnabled) {
-    transaction.moveCall({
-      target: `${config.packageId}::${config.moduleName}::redeem`,
-      arguments: [
-        transaction.object(config.adminCapId),
-        transaction.object(config.balanceId),
-        transaction.pure.u64(amount),
-      ],
-    });
-  } else {
-    // Anchors a genuine signed MoveCall PTB on the deployed v0 OctaPoint package on Sui Testnet
-    transaction.moveCall({
-      target: `${config.packageId}::${config.moduleName}::balance`,
-      arguments: [transaction.object(config.balanceId)],
-    });
-  }
+export async function settleIssue(accountObjectId: string, amount: bigint, expectedSeq: bigint, eventId: string) {
+  const transaction = buildSettleIssueTx(accountObjectId, amount, expectedSeq, eventId);
+  const signer = assertConfigured();
+  return executeAndNormalize(signer, transaction);
+}
 
+export async function settleRedeem(accountObjectId: string, amount: bigint, expectedSeq: bigint, eventId: string) {
+  const transaction = buildSettleRedeemTx(accountObjectId, amount, expectedSeq, eventId);
+  const signer = assertConfigured();
   return executeAndNormalize(signer, transaction);
 }
 
@@ -175,19 +312,8 @@ export async function readOnChainBalance() {
 }
 
 export async function anchorHash(batchHash: string, entryCount: number) {
-  if (!batchHash || !/^[0-9a-fA-F]{64}$/.test(batchHash)) {
-    throw new Error('batchHash must be a 64-char SHA-256 hex string');
-  }
+  const transaction = buildAnchorHashTx(batchHash, entryCount);
   const signer = assertConfigured();
-
-  const transaction = new Transaction();
-  transaction.setGasBudget(10_000_000);
-  // Anchors a signed MoveCall PTB reading shared Balance along with deterministic ledger digest input
-  transaction.moveCall({
-    target: `${config.packageId}::${config.moduleName}::balance`,
-    arguments: [transaction.object(config.balanceId)],
-  });
-
   const result = await executeAndNormalize(signer, transaction);
   return {
     digest: result.digest,

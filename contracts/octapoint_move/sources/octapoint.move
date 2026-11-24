@@ -3,6 +3,7 @@ module octapoint_move::octapoint {
 
     const E_INSUFFICIENT_BALANCE: u64 = 1;
     const E_SEQ_MISMATCH: u64 = 2;
+    const E_INVALID_HASH_LENGTH: u64 = 3;
 
     public struct AdminCap has key, store {
         id: UID,
@@ -26,6 +27,12 @@ module octapoint_move::octapoint {
         action: vector<u8>,
         amount: u64,
         seq: u64,
+    }
+
+    public struct LedgerAnchorEvent has copy, drop {
+        batch_hash: vector<u8>,
+        entry_count: u64,
+        on_chain_balance: u64,
     }
 
     fun init(ctx: &mut TxContext) {
@@ -59,6 +66,20 @@ module octapoint_move::octapoint {
 
     public fun balance(balance: &Balance): u64 {
         balance.amount
+    }
+
+    public fun anchor_ledger_hash(
+        _: &AdminCap,
+        balance: &Balance,
+        batch_hash: vector<u8>,
+        entry_count: u64,
+    ) {
+        assert!(batch_hash.length() == 32 || batch_hash.length() == 64, E_INVALID_HASH_LENGTH);
+        event::emit(LedgerAnchorEvent {
+            batch_hash,
+            entry_count,
+            on_chain_balance: balance.amount,
+        });
     }
 
     public fun create_account(

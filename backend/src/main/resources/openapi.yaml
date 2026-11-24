@@ -1,17 +1,61 @@
 openapi: 3.0.3
 info:
   title: OctaPoint Core API
-  description: Hệ thống API lõi cho dự án Credit-as-a-Service (Đồng bộ theo Requirement v0.2)
-  version: 1.1.0
+  description: Hệ thống API lõi cho nền tảng Credit-as-a-Service OctaPoint (đồng bộ 100% với Backend Core)
+  version: 2.0.0
 servers:
   - url: http://localhost:8080
     description: Local Development Server
 
+tags:
+  - name: Auth
+    description: Đăng ký và đăng nhập Merchant / Staff / System Admin
+  - name: Merchant HMAC API
+    description: API tích hợp POS/ERP sử dụng xác thực HMAC-SHA256 (`X-OP-*`)
+  - name: Merchant Portal
+    description: API quản trị Merchant Portal (JWT Bearer)
+  - name: Admin API
+    description: API quản trị hệ thống, đối soát và neo sổ cái (JWT Admin)
+  - name: Legacy v1
+    description: Endpoint tương thích phiên bản v1
+
 paths:
-  # ==================== 1. MERCHANT & API KEY (FR-01, FR-03) ====================
+  # ==================== 1. AUTH ====================
+  /api/portal/auth/register:
+    post:
+      tags: [Auth]
+      summary: Đăng ký tài khoản Merchant mới
+      operationId: registerPortalMerchant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantRegisterRequest'
+      responses:
+        '201':
+          description: Đăng ký thành công (trạng thái PENDING)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantResponse'
+        '400':
+          description: Dữ liệu không hợp lệ (email trống hoặc password < 8 ký tự)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email đã tồn tại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/v1/merchants/register:
     post:
-      summary: Đăng ký tài khoản Merchant mới (FR-01)
+      tags: [Auth, Legacy v1]
+      summary: Đăng ký tài khoản Merchant mới (alias v1)
       operationId: registerMerchant
       requestBody:
         required: true
@@ -21,33 +65,182 @@ paths:
               $ref: '#/components/schemas/MerchantRegisterRequest'
       responses:
         '201':
-          description: Đăng ký thành công, trả về trạng thái PENDING
+          description: Đăng ký thành công (trạng thái PENDING)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MerchantResponse'
-
-  /api/v1/merchants/api-keys:
-    post:
-      summary: Tạo API Key mới cho Merchant (FR-03)
-      operationId: createApiKey
-      security:
-        - BearerAuth: []
-      responses:
-        '201':
-          description: Tạo thành công (Secret chỉ hiển thị 1 lần)
+        '400':
+          description: Dữ liệu không hợp lệ
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ApiKeyResponse'
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email đã tồn tại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
-  # ==================== 2. CREDIT TRANSACTIONS (FR-05, FR-06) ====================
-  /api/v1/credits/balance:
-    get:
-      summary: Lấy số dư credit của khách hàng (FR-07)
-      operationId: getCreditBalance
+  /api/portal/auth/login:
+    post:
+      tags: [Auth]
+      summary: Đăng nhập Portal lấy JWT Bearer token
+      operationId: loginPortal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Đăng nhập thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Thiếu email hoặc mật khẩu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Sai thông tin đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ==================== 2. MERCHANT HMAC API ====================
+  /api/merchant/v1/credits/issue:
+    post:
+      tags: [Merchant HMAC API]
+      summary: Cấp điểm (Issue) cho khách hàng
+      operationId: issueCredit
       security:
-        - ApiKeyAuth: []
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Khóa chống trùng lặp giao dịch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueRequest'
+      responses:
+        '200':
+          description: Cấp điểm thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssueResponse'
+        '400':
+          description: Dữ liệu đầu vào không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Xác thực HMAC thất bại hoặc replay nonce
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Thiếu scope ISSUE hoặc tenant chưa APPROVED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Xung đột Idempotency-Key với payload khác
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/merchant/v1/credits/redeem:
+    post:
+      tags: [Merchant HMAC API]
+      summary: Đổi điểm (Redeem) của khách hàng
+      operationId: redeemCredit
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Khóa chống trùng lặp giao dịch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedeemRequest'
+      responses:
+        '200':
+          description: Đổi điểm thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedeemResponse'
+        '400':
+          description: Dữ liệu đầu vào không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Xác thực HMAC thất bại hoặc replay nonce
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Thiếu scope REDEEM hoặc tenant chưa APPROVED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Xung đột Idempotency-Key với payload khác
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Số dư điểm không đủ (INSUFFICIENT_BALANCE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/merchant/v1/credits/balance:
+    get:
+      tags: [Merchant HMAC API]
+      summary: Tra cứu số dư và hạng thành viên của khách hàng
+      operationId: getMerchantCreditBalance
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
       parameters:
         - name: customerId
           in: query
@@ -60,58 +253,889 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CreditBalance'
+                $ref: '#/components/schemas/MerchantBalanceResponse'
+        '401':
+          description: Xác thực HMAC thất bại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Thiếu scope READ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
-  /api/v1/credits/issue:
-    post:
-      summary: Cấp điểm (Issue) cho khách hàng (FR-05)
-      operationId: issueCredit
+  /api/merchant/v1/credits/history:
+    get:
+      tags: [Merchant HMAC API]
+      summary: Lịch sử giao dịch điểm của Tenant hoặc theo khách hàng
+      operationId: getMerchantCreditHistory
       security:
-        - ApiKeyAuth: []
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
       parameters:
-        - name: Idempotency-Key
-          in: header
+        - name: customerId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách giao dịch gần nhất
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/merchant/v1/credits/rules:
+    get:
+      tags: [Merchant HMAC API]
+      summary: Lấy cấu hình rule tích/đổi điểm và hạng thành viên của Tenant
+      operationId: getMerchantRulesViaHmac
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      responses:
+        '200':
+          description: Cấu hình rule hiện hành
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/merchant/v1/credits/summary:
+    get:
+      tags: [Merchant HMAC API]
+      summary: Lấy tổng quan chỉ số điểm và trạng thái settlement của Tenant
+      operationId: getMerchantSummaryViaHmac
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      responses:
+        '200':
+          description: Thống kê tổng quan Tenant
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  # ==================== 3. MERCHANT PORTAL ====================
+  /api/portal/dashboard:
+    get:
+      tags: [Merchant Portal]
+      summary: Lấy dữ liệu tổng quan Merchant Portal
+      operationId: getPortalDashboard
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/api-keys:
+    get:
+      tags: [Merchant Portal]
+      summary: Liệt kê API Key của Tenant hiện tại
+      operationId: listPortalApiKeys
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách API Key (không bao gồm secret)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      tags: [Merchant Portal]
+      summary: Tạo API Key mới cho Merchant đã APPROVED
+      operationId: createPortalApiKey
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApiKeyRequest'
+      responses:
+        '201':
+          description: Tạo thành công (apiSecret chỉ trả về 1 lần)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyResponse'
+        '403':
+          description: Tenant chưa được duyệt hoặc không phải MERCHANT owner
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/merchants/api-keys:
+    get:
+      tags: [Merchant Portal, Legacy v1]
+      summary: Liệt kê API Key của Merchant (alias v1)
+      operationId: listMerchantApiKeysV1
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách API Key
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      tags: [Merchant Portal, Legacy v1]
+      summary: Tạo API Key mới cho Merchant (alias v1)
+      operationId: createApiKey
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApiKeyRequest'
+      responses:
+        '201':
+          description: Tạo thành công (apiSecret chỉ hiển thị 1 lần)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyResponse'
+
+  /api/portal/api-keys/{keyId}/rotate:
+    post:
+      tags: [Merchant Portal]
+      summary: Xoay vòng API Key (thu hồi key cũ và cấp key mới)
+      operationId: rotatePortalApiKey
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: keyId
+          in: path
           required: true
           schema:
             type: string
-          description: Mã chống trùng lặp giao dịch
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/IssueRequest'
       responses:
         '200':
-          description: Thành công
+          description: Key mới đã được phát hành
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IssueResponse'
-        '409':
-          description: Xung đột Idempotency Key (Payload khác với request cũ)
+                $ref: '#/components/schemas/ApiKeyResponse'
 
-  /api/v1/credits/redeem:
+  /api/portal/api-keys/{keyId}/revoke:
     post:
-      summary: Đổi điểm (Redeem) của khách hàng (FR-06)
-      operationId: redeemCredit
+      tags: [Merchant Portal]
+      summary: Thu hồi API Key
+      operationId: revokePortalApiKey
       security:
-        - ApiKeyAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RedeemRequest'
+        - BearerAuth: []
+      parameters:
+        - name: keyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Đã thu hồi API Key
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/rules:
+    get:
+      tags: [Merchant Portal]
+      summary: Xem cấu hình quy tắc tích điểm và hạng thành viên
+      operationId: getPortalRules
+      security:
+        - BearerAuth: []
       responses:
         '200':
           description: Thành công
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RedeemResponse'
+                type: object
+                additionalProperties: true
+    put:
+      tags: [Merchant Portal]
+      summary: Cập nhật quy tắc tích/đổi điểm, hạn điểm và hệ số hạng thành viên
+      operationId: updatePortalRules
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRuleRequest'
+      responses:
+        '200':
+          description: Đã cập nhật rule
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/transactions:
+    get:
+      tags: [Merchant Portal]
+      summary: Xem danh sách giao dịch điểm của Tenant
+      operationId: listPortalTransactions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách giao dịch
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/portal/customers:
+    get:
+      tags: [Merchant Portal]
+      summary: Xem danh sách khách hàng và số dư của Tenant
+      operationId: listPortalCustomers
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách khách hàng
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/portal/analytics:
+    get:
+      tags: [Merchant Portal]
+      summary: Thống kê tích điểm/đổi điểm theo ngày và top khách hàng
+      operationId: getPortalAnalytics
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Dữ liệu analytics
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/anomalies:
+    get:
+      tags: [Merchant Portal]
+      summary: Danh sách cảnh báo giao dịch bất thường của Tenant
+      operationId: getPortalAnomalies
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách cảnh báo
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/portal/events/stream:
+    get:
+      tags: [Merchant Portal]
+      summary: Luồng SSE cập nhật trạng thái settlement realtime
+      operationId: streamPortalEvents
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: token
+          in: query
+          required: false
+          schema:
+            type: string
+          description: JWT Bearer token cho EventSource khi không gửi Authorization header
+      responses:
+        '200':
+          description: text/event-stream SSE connection
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+  /api/portal/webhook:
+    get:
+      tags: [Merchant Portal]
+      summary: Xem cấu hình Webhook của Tenant
+      operationId: getPortalWebhook
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Cấu hình Webhook (không trả về secret)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookConfigResponse'
+    put:
+      tags: [Merchant Portal]
+      summary: Cập nhật Webhook URL (được kiểm tra chống SSRF) và Webhook Secret
+      operationId: updatePortalWebhook
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWebhookRequest'
+      responses:
+        '200':
+          description: Cập nhật thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookConfigResponse'
         '400':
-          description: Số dư không đủ
+          description: URL không hợp lệ hoặc bị chặn bởi chính sách chống SSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/portal/webhook/deliveries:
+    get:
+      tags: [Merchant Portal]
+      summary: Lịch sử gửi Webhook của Tenant
+      operationId: listPortalWebhookDeliveries
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách lượt gửi webhook gần nhất
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/portal/webhook/test:
+    post:
+      tags: [Merchant Portal]
+      summary: Gửi sự kiện webhook thử nghiệm ký HMAC-SHA256
+      operationId: testPortalWebhook
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Kết quả gửi webhook thử nghiệm
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/staff:
+    get:
+      tags: [Merchant Portal]
+      summary: Danh sách tài khoản STAFF thuộc Tenant
+      operationId: listPortalStaff
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách STAFF
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      tags: [Merchant Portal]
+      summary: Tạo tài khoản STAFF chỉ đọc cho Tenant đã APPROVED
+      operationId: createPortalStaff
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStaffRequest'
+      responses:
+        '201':
+          description: Tạo STAFF thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/billing:
+    get:
+      tags: [Merchant Portal]
+      summary: Xem thông tin gói cước và hóa đơn tạm tính của Tenant
+      operationId: getPortalBilling
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thông tin billing
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/billing/plan:
+    put:
+      tags: [Merchant Portal]
+      summary: Thay đổi gói thuê bao SaaS (STARTER, GROWTH, ENTERPRISE)
+      operationId: updatePortalBillingPlan
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePlanRequest'
+      responses:
+        '200':
+          description: Đã cập nhật gói cước
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  # ==================== 4. ADMIN API ====================
+  /api/admin/dashboard:
+    get:
+      tags: [Admin API]
+      summary: Thống kê tổng quan toàn hệ thống cho System Admin
+      operationId: getAdminDashboard
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/tenants:
+    get:
+      tags: [Admin API]
+      summary: Danh sách toàn bộ Tenant
+      operationId: listAdminTenants
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/v1/admin/tenants:
+    get:
+      tags: [Admin API, Legacy v1]
+      summary: Danh sách toàn bộ Tenant (alias v1)
+      operationId: listAdminTenantsV1
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/admin/tenants/{id}/status:
+    patch:
+      tags: [Admin API]
+      summary: Cập nhật trạng thái Tenant (APPROVED, REJECTED, SUSPENDED)
+      operationId: patchAdminTenantStatus
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTenantStatusRequest'
+      responses:
+        '200':
+          description: Đã cập nhật trạng thái Tenant
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags: [Admin API]
+      summary: Cập nhật trạng thái Tenant (POST alias)
+      operationId: postAdminTenantStatus
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTenantStatusRequest'
+      responses:
+        '200':
+          description: Đã cập nhật trạng thái Tenant
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/tenants/{id}/gas-quota:
+    patch:
+      tags: [Admin API]
+      summary: Cập nhật hạn mức gas tài trợ (MIST) cho Tenant và mở lại sự kiện bị tạm dừng
+      operationId: updateAdminTenantGasQuota
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateGasQuotaRequest'
+      responses:
+        '200':
+          description: Cập nhật gas quota thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/settlements:
+    get:
+      tags: [Admin API]
+      summary: Danh sách sự kiện Outbox Settlement
+      operationId: listAdminSettlements
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/admin/settlements/{eventId}/retry:
+    post:
+      tags: [Admin API]
+      summary: Thử lại một sự kiện Outbox Settlement đang FAILED
+      operationId: retryAdminSettlement
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Đã đưa về trạng thái PENDING để retry
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/audit-logs:
+    get:
+      tags: [Admin API]
+      summary: Danh sách Audit Logs gần nhất
+      operationId: listAdminAuditLogs
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/admin/analytics:
+    get:
+      tags: [Admin API]
+      summary: Phân tích giao dịch toàn hệ thống
+      operationId: getAdminAnalytics
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/metrics-summary:
+    get:
+      tags: [Admin API]
+      summary: Tóm tắt các counter Micrometer của hệ thống
+      operationId: getAdminMetricsSummary
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/anomalies:
+    get:
+      tags: [Admin API]
+      summary: Danh sách cảnh báo bất thường toàn hệ thống
+      operationId: listAdminAnomalies
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/admin/reconcile:
+    post:
+      tags: [Admin API]
+      summary: Chạy đối soát số dư giữa PostgreSQL và Sui Blockchain
+      operationId: runAdminReconciliation
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Kết quả báo cáo đối soát
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/reconcile/reports:
+    get:
+      tags: [Admin API]
+      summary: Danh sách báo cáo đối soát gần nhất
+      operationId: listAdminReconciliationReports
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/admin/anchors:
+    post:
+      tags: [Admin API]
+      summary: Tính SHA-256 sổ cái và neo lên Sui Blockchain (kèm Walrus PoC nếu bật)
+      operationId: createAdminAnchor
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Đã tạo bản ghi anchor
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    get:
+      tags: [Admin API]
+      summary: Danh sách các lần neo sổ cái gần nhất
+      operationId: listAdminAnchors
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  # ==================== 5. LEGACY V1 ====================
+  /api/v1/credits/balance:
+    get:
+      tags: [Legacy v1]
+      summary: Tra cứu số dư credit của khách hàng (yêu cầu Portal JWT)
+      operationId: getCreditBalance
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditBalance'
+
+  /api/v1/api-keys:
+    post:
+      tags: [Admin API, Legacy v1]
+      summary: Admin tạo và lưu API Key cho một Tenant chỉ định
+      operationId: createAdminApiKeyV1
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCreateApiKeyRequest'
+      responses:
+        '201':
+          description: Tạo và lưu API Key thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyResponse'
+        '400':
+          description: Thiếu tenantId hoặc scope không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Thiếu Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Yêu cầu quyền ADMIN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
 components:
   securitySchemes:
@@ -119,48 +1143,147 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-    ApiKeyAuth:
+    HmacKeyHeader:
       type: apiKey
       in: header
-      name: X-API-Key
+      name: X-OP-Key
+    HmacTimestampHeader:
+      type: apiKey
+      in: header
+      name: X-OP-Timestamp
+    HmacNonceHeader:
+      type: apiKey
+      in: header
+      name: X-OP-Nonce
+    HmacSignatureHeader:
+      type: apiKey
+      in: header
+      name: X-OP-Signature
 
   schemas:
-    # --- Merchant Schemas ---
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        status:
+          type: integer
+        correlationId:
+          type: string
+        timestamp:
+          type: string
+
     MerchantRegisterRequest:
       type: object
       required:
         - businessName
         - email
-        - phone
+        - password
       properties:
         businessName:
           type: string
           example: "Siêu thị A"
+        name:
+          type: string
+          example: "Nguyễn Văn A"
         email:
           type: string
           format: email
         phone:
           type: string
-          
+        password:
+          type: string
+          minLength: 8
+
     MerchantResponse:
       type: object
       properties:
         merchantId:
           type: string
+        tenantId:
+          type: string
+        businessName:
+          type: string
+        email:
+          type: string
         status:
           type: string
-          enum: [PENDING, APPROVED, REJECTED, LOCKED]
-          
+          enum: [PENDING, APPROVED, REJECTED, SUSPENDED]
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        role:
+          type: string
+          enum: [ADMIN, MERCHANT, STAFF]
+        email:
+          type: string
+        name:
+          type: string
+        tenantId:
+          type: string
+        tenantName:
+          type: string
+        tenantStatus:
+          type: string
+
+    CreateApiKeyRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        scopes:
+          type: string
+          example: "ISSUE,REDEEM,READ"
+
+    AdminCreateApiKeyRequest:
+      type: object
+      required:
+        - tenantId
+      properties:
+        tenantId:
+          type: string
+        name:
+          type: string
+        scopes:
+          type: string
+          example: "ISSUE,REDEEM,READ"
+
     ApiKeyResponse:
       type: object
       properties:
+        id:
+          type: string
         apiKey:
           type: string
         apiSecret:
           type: string
           description: Chỉ hiển thị duy nhất 1 lần khi tạo
+        name:
+          type: string
+        status:
+          type: string
+        scopes:
+          type: string
+        createdAt:
+          type: string
 
-    # --- Credit Schemas ---
     CreditBalance:
       type: object
       properties:
@@ -170,7 +1293,30 @@ components:
           type: integer
         settlementStatus:
           type: string
-          enum: [PENDING, SETTLED, FAILED]
+          enum: [PENDING, SETTLED, FAILED, PAUSED_GAS_QUOTA]
+
+    MerchantBalanceResponse:
+      type: object
+      properties:
+        customerId:
+          type: string
+        balance:
+          type: integer
+          format: int64
+        lifetimeEarnedPoints:
+          type: integer
+          format: int64
+        tier:
+          type: string
+        chainSeq:
+          type: integer
+          format: int64
+        settlementStatus:
+          type: string
+        settlementMode:
+          type: string
+        txDigest:
+          type: string
 
     IssueRequest:
       type: object
@@ -180,8 +1326,13 @@ components:
       properties:
         customerId:
           type: string
+        orderId:
+          type: string
+        businessTransactionId:
+          type: string
         amountVnd:
           type: integer
+          format: int64
           description: Số tiền VND (phải > 0)
 
     IssueResponse:
@@ -189,9 +1340,30 @@ components:
       properties:
         transactionId:
           type: string
+        eventId:
+          type: string
+        customerId:
+          type: string
         pointsIssued:
           type: integer
+          format: int64
+        balance:
+          type: integer
+          format: int64
+        tier:
+          type: string
+        chainSeq:
+          type: integer
+          format: int64
         status:
+          type: string
+        settlementStatus:
+          type: string
+        settlementMode:
+          type: string
+        expiresAt:
+          type: string
+        createdAt:
           type: string
 
     RedeemRequest:
@@ -202,17 +1374,124 @@ components:
       properties:
         customerId:
           type: string
+        orderId:
+          type: string
+        businessTransactionId:
+          type: string
         pointsToRedeem:
           type: integer
+          format: int64
 
     RedeemResponse:
       type: object
       properties:
         transactionId:
           type: string
+        eventId:
+          type: string
+        customerId:
+          type: string
         pointsRedeemed:
           type: integer
+          format: int64
         remainingBalance:
           type: integer
+          format: int64
+        balance:
+          type: integer
+          format: int64
+        chainSeq:
+          type: integer
+          format: int64
         status:
           type: string
+        settlementStatus:
+          type: string
+        settlementMode:
+          type: string
+        createdAt:
+          type: string
+
+    UpdateRuleRequest:
+      type: object
+      required:
+        - earnVndPerPoint
+        - redeemValueVndPerPoint
+      properties:
+        earnVndPerPoint:
+          type: integer
+          format: int64
+        redeemValueVndPerPoint:
+          type: integer
+          format: int64
+        pointExpiryDays:
+          type: integer
+        silverThresholdPoints:
+          type: integer
+          format: int64
+        goldThresholdPoints:
+          type: integer
+          format: int64
+        silverMultiplier:
+          type: number
+        goldMultiplier:
+          type: number
+
+    UpdateWebhookRequest:
+      type: object
+      properties:
+        webhookUrl:
+          type: string
+        webhookSecret:
+          type: string
+
+    WebhookConfigResponse:
+      type: object
+      properties:
+        webhookUrl:
+          type: string
+        hasSecret:
+          type: boolean
+
+    CreateStaffRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+
+    UpdatePlanRequest:
+      type: object
+      required:
+        - plan
+      properties:
+        plan:
+          type: string
+          enum: [STARTER, GROWTH, ENTERPRISE]
+
+    UpdateTenantStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [APPROVED, REJECTED, SUSPENDED]
+
+    UpdateGasQuotaRequest:
+      type: object
+      required:
+        - gasQuotaMist
+      properties:
+        gasQuotaMist:
+          type: integer
+          format: int64
+          minimum: 0

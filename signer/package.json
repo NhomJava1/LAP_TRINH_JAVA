@@ -7,7 +7,7 @@
     "build": "tsc",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
-    "test": "tsc --noEmit"
+    "test": "tsc --noEmit && tsx --test test/*.test.ts"
   },
   "keywords": [],
   "author": "",

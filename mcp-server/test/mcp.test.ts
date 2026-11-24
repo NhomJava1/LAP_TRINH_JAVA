@@ -4,6 +4,18 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createOctaPointMcpServer, type OctaPointSdkPort } from '../src/server.js';
 
+function firstTextContent(result: unknown): string {
+  if (typeof result !== 'object' || result === null || !('content' in result)) {
+    return '';
+  }
+  const content = (result as { content?: unknown }).content;
+  if (!Array.isArray(content) || content.length === 0) {
+    return '';
+  }
+  const first = content[0] as { text?: unknown } | undefined;
+  return typeof first?.text === 'string' ? first.text : '';
+}
+
 function createStubSdk(calls: Array<{ op: string; args: unknown }>): OctaPointSdkPort {
   return {
     async balance(customerId) {
@@ -50,7 +62,7 @@ test('default MCP server exposes strictly the 4 read-only tools (FR-17)', async 
     name: 'get_customer_balance',
     arguments: { customerId: 'C1' },
   });
-  const text = (balResult.content[0] as { type: string; text: string }).text;
+  const text = firstTextContent(balResult);
   assert.match(text, /"balance": 250/);
   assert.equal(calls[0]?.op, 'balance');
 
@@ -73,7 +85,7 @@ test('write-enabled MCP server enforces 2-step human confirmation before calling
     name: 'prepare_bonus_grant',
     arguments: { customerId: 'C9', amountVnd: 50000, reason: 'Compensation for shipping delay' },
   });
-  const prepJson = JSON.parse((prep.content[0] as { text: string }).text);
+  const prepJson = JSON.parse(firstTextContent(prep));
   assert.equal(prepJson.status, 'AWAITING_HUMAN_CONFIRMATION');
   assert.equal(calls.length, 0);
 
@@ -81,7 +93,7 @@ test('write-enabled MCP server enforces 2-step human confirmation before calling
     name: 'confirm_bonus_grant',
     arguments: { confirmationToken: prepJson.confirmationToken, humanApproved: true },
   });
-  const confJson = JSON.parse((confirmed.content[0] as { text: string }).text);
+  const confJson = JSON.parse(firstTextContent(confirmed));
   assert.equal(confJson.status, 'EXECUTED');
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.op, 'issue');
