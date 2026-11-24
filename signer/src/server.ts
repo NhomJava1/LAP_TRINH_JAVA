@@ -2,13 +2,10 @@ import express from 'express';
 import { config } from './config.js';
 import {
   anchorHash,
-  batchIssue,
   createAccount,
   isConfigured,
-  issue,
   keypair,
   readOnChainBalance,
-  redeem,
   settleIssue,
   settleRedeem,
   SignerUnconfiguredError,
@@ -17,23 +14,32 @@ import {
 const app = express();
 app.use(express.json({ limit: '64kb' }));
 
-app.use((request, response, next) => {
-  if (request.header('X-Service-Token') !== config.serviceToken) {
-    response.status(401).json({ error: 'Unauthorized' });
-    return;
+function parseNonNegativeBigInt(value: unknown): bigint | null {
+  if (typeof value === 'bigint') return value >= 0n ? value : null;
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0 ? BigInt(value) : null;
   }
-  next();
-});
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    return BigInt(value.trim());
+  }
+  return null;
+}
 
 app.get('/health', (_request, response) => {
   response.json({
     status: 'UP',
     configured: isConfigured,
     contractVersion: config.contractVersion,
-    redeemEnabled: config.redeemEnabled,
-    anchorEnabled: config.anchorEnabled,
     address: keypair ? keypair.toSuiAddress() : null,
   });
+});
+
+app.use((request, response, next) => {
+  if (request.header('X-Service-Token') !== config.serviceToken) {
+    response.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+  next();
 });
 
 app.get('/internal/balance', async (_request, response) => {
@@ -46,63 +52,6 @@ app.get('/internal/balance', async (_request, response) => {
     }
     console.error('Sui readOnChainBalance failed', error instanceof Error ? error.message : 'unknown error');
     response.status(502).json({ error: 'Failed to read Sui on-chain balance' });
-  }
-});
-
-app.post('/internal/issue', async (request, response) => {
-  const amount = request.body?.amount;
-  if (!Number.isSafeInteger(amount) || amount <= 0) {
-    response.status(400).json({ error: 'amount must be a positive safe integer' });
-    return;
-  }
-
-  try {
-    response.json(await issue(BigInt(amount)));
-  } catch (error) {
-    if (error instanceof SignerUnconfiguredError) {
-      response.status(503).json({ error: error.message });
-      return;
-    }
-    console.error('Sui issue failed', error instanceof Error ? error.message : 'unknown error');
-    response.status(502).json({ error: 'Sui transaction failed' });
-  }
-});
-
-app.post('/internal/batch-issue', async (request, response) => {
-  const amounts = request.body?.amounts;
-  if (!Array.isArray(amounts) || amounts.length === 0 || amounts.some((a) => !Number.isSafeInteger(a) || a <= 0)) {
-    response.status(400).json({ error: 'amounts must be a non-empty array of positive safe integers' });
-    return;
-  }
-
-  try {
-    response.json(await batchIssue(amounts.map((a) => BigInt(a))));
-  } catch (error) {
-    if (error instanceof SignerUnconfiguredError) {
-      response.status(503).json({ error: error.message });
-      return;
-    }
-    console.error('Sui batch-issue failed', error instanceof Error ? error.message : 'unknown error');
-    response.status(502).json({ error: 'Sui batch transaction failed' });
-  }
-});
-
-app.post('/internal/redeem', async (request, response) => {
-  const amount = request.body?.amount;
-  if (!Number.isSafeInteger(amount) || amount <= 0) {
-    response.status(400).json({ error: 'amount must be a positive safe integer' });
-    return;
-  }
-
-  try {
-    response.json(await redeem(BigInt(amount)));
-  } catch (error) {
-    if (error instanceof SignerUnconfiguredError) {
-      response.status(503).json({ error: error.message });
-      return;
-    }
-    console.error('Sui redeem failed', error instanceof Error ? error.message : 'unknown error');
-    response.status(502).json({ error: 'Sui transaction failed' });
   }
 });
 
@@ -129,13 +78,19 @@ app.post('/internal/anchor', async (request, response) => {
 app.post('/internal/accounts', async (request, response) => {
   const tenantId = request.body?.tenantId;
   const customerId = request.body?.customerId;
+  const initialBalance = parseNonNegativeBigInt(request.body?.initialBalance ?? 0);
+  const nextSequence = parseNonNegativeBigInt(request.body?.nextSequence ?? 0);
   if (typeof tenantId !== 'string' || !tenantId.trim() || typeof customerId !== 'string' || !customerId.trim()) {
     response.status(400).json({ error: 'tenantId and customerId are required' });
     return;
   }
+  if (initialBalance === null || nextSequence === null) {
+    response.status(400).json({ error: 'initialBalance and nextSequence must be non-negative safe integers' });
+    return;
+  }
 
   try {
-    response.json(await createAccount(tenantId, customerId));
+    response.json(await createAccount(tenantId, customerId, initialBalance, nextSequence));
   } catch (error) {
     if (error instanceof SignerUnconfiguredError) {
       response.status(503).json({ error: error.message });
@@ -148,15 +103,15 @@ app.post('/internal/accounts', async (request, response) => {
 
 app.post('/internal/accounts/:accountObjectId/settle-issue', async (request, response) => {
   const accountObjectId = request.params.accountObjectId;
-  const amount = request.body?.amount;
-  const expectedSeq = request.body?.expectedSeq;
+  const amount = parseNonNegativeBigInt(request.body?.amount);
+  const expectedSeq = parseNonNegativeBigInt(request.body?.expectedSeq);
   const eventId = request.body?.eventId;
   if (
     !accountObjectId ||
-    !Number.isSafeInteger(amount) ||
-    amount <= 0 ||
-    !Number.isSafeInteger(expectedSeq) ||
-    expectedSeq < 0 ||
+    !/^0x[0-9a-fA-F]{64}$/.test(accountObjectId) ||
+    amount === null ||
+    amount <= 0n ||
+    expectedSeq === null ||
     typeof eventId !== 'string' ||
     !eventId.trim()
   ) {
@@ -165,7 +120,7 @@ app.post('/internal/accounts/:accountObjectId/settle-issue', async (request, res
   }
 
   try {
-    response.json(await settleIssue(accountObjectId, BigInt(amount), BigInt(expectedSeq), eventId));
+    response.json(await settleIssue(accountObjectId, amount, expectedSeq, eventId));
   } catch (error) {
     if (error instanceof SignerUnconfiguredError) {
       response.status(503).json({ error: error.message });
@@ -178,15 +133,15 @@ app.post('/internal/accounts/:accountObjectId/settle-issue', async (request, res
 
 app.post('/internal/accounts/:accountObjectId/settle-redeem', async (request, response) => {
   const accountObjectId = request.params.accountObjectId;
-  const amount = request.body?.amount;
-  const expectedSeq = request.body?.expectedSeq;
+  const amount = parseNonNegativeBigInt(request.body?.amount);
+  const expectedSeq = parseNonNegativeBigInt(request.body?.expectedSeq);
   const eventId = request.body?.eventId;
   if (
     !accountObjectId ||
-    !Number.isSafeInteger(amount) ||
-    amount <= 0 ||
-    !Number.isSafeInteger(expectedSeq) ||
-    expectedSeq < 0 ||
+    !/^0x[0-9a-fA-F]{64}$/.test(accountObjectId) ||
+    amount === null ||
+    amount <= 0n ||
+    expectedSeq === null ||
     typeof eventId !== 'string' ||
     !eventId.trim()
   ) {
@@ -195,7 +150,7 @@ app.post('/internal/accounts/:accountObjectId/settle-redeem', async (request, re
   }
 
   try {
-    response.json(await settleRedeem(accountObjectId, BigInt(amount), BigInt(expectedSeq), eventId));
+    response.json(await settleRedeem(accountObjectId, amount, expectedSeq, eventId));
   } catch (error) {
     if (error instanceof SignerUnconfiguredError) {
       response.status(503).json({ error: error.message });
@@ -213,6 +168,13 @@ app.use((error: unknown, _request: express.Request, response: express.Response, 
   }
   next(error);
 });
+
+if (!isConfigured) {
+  throw new Error('Signer requires a Sui key, v2 package ID, AdminCap ID, and service token before startup');
+}
+if (!config.serviceToken || config.serviceToken.toLowerCase().includes('replace')) {
+  throw new Error('Signer requires a non-placeholder SERVICE_TOKEN before startup');
+}
 
 app.listen(config.port, () => {
   console.log(`Signer listening on port ${config.port} (configured=${isConfigured})`);

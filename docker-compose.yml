@@ -36,11 +36,15 @@ services:
       context: .
       dockerfile: signer/Dockerfile
     container_name: octapoint_signer
-    env_file:
-      - path: ./signer/.env
-        required: false
     environment:
       PORT: "3001"
+      SERVICE_TOKEN: ${SIGNER_SERVICE_TOKEN:?Set SIGNER_SERVICE_TOKEN}
+      SUI_RPC_URL: ${SUI_RPC_URL:-https://fullnode.testnet.sui.io:443}
+      SUI_PRIVATE_KEY: ${SUI_PRIVATE_KEY:?Set SUI_PRIVATE_KEY}
+      SUI_PACKAGE_ID: ${SUI_PACKAGE_ID:?Set SUI_PACKAGE_ID to the published v2 package}
+      SUI_MODULE_NAME: ${SUI_MODULE_NAME:-octapoint}
+      SUI_ADMIN_CAP_ID: ${SUI_ADMIN_CAP_ID:?Set SUI_ADMIN_CAP_ID}
+      SUI_CONTRACT_VERSION: ${SUI_CONTRACT_VERSION:-v2}
     ports:
       - "3001:3001"
 
@@ -61,7 +65,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:-octapoint-local-dev-jwt-secret-key-2026!!}
       SETTLEMENT_MODE: ${SETTLEMENT_MODE:-LIVE}
       SIGNER_BASE_URL: ${SIGNER_BASE_URL:-http://signer:3001}
-      SIGNER_SERVICE_TOKEN: ${SIGNER_SERVICE_TOKEN:-replace-with-random-internal-token}
+      SIGNER_SERVICE_TOKEN: ${SIGNER_SERVICE_TOKEN:?Set SIGNER_SERVICE_TOKEN}
     ports:
       - "8080:8080"
     depends_on:

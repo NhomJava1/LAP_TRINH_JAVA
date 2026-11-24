@@ -98,6 +98,38 @@ module octapoint_move::octapoint {
         transfer::transfer(account, tx_context::sender(ctx));
     }
 
+    public fun create_credit_account(
+        _: &AdminCap,
+        tenant_id: vector<u8>,
+        customer_id: vector<u8>,
+        initial_balance: u64,
+        initial_seq: u64,
+        ctx: &mut TxContext,
+    ) {
+        let account = CreditAccount {
+            id: object::new(ctx),
+            tenant_id,
+            customer_id,
+            balance: initial_balance,
+            seq: initial_seq,
+        };
+        transfer::transfer(account, tx_context::sender(ctx));
+    }
+
+    public fun anchor_accounts_hash(
+        _: &AdminCap,
+        batch_hash: vector<u8>,
+        entry_count: u64,
+        total_balance: u64,
+    ) {
+        assert!(batch_hash.length() == 32 || batch_hash.length() == 64, E_INVALID_HASH_LENGTH);
+        event::emit(LedgerAnchorEvent {
+            batch_hash,
+            entry_count,
+            on_chain_balance: total_balance,
+        });
+    }
+
     public fun settle_issue(
         _: &AdminCap,
         account: &mut CreditAccount,
@@ -170,6 +202,23 @@ module octapoint_move::octapoint {
             customer_id,
             balance: 0,
             seq: 0,
+        }
+    }
+
+    #[test_only]
+    public fun create_credit_account_with_state_for_testing(
+        tenant_id: vector<u8>,
+        customer_id: vector<u8>,
+        balance: u64,
+        seq: u64,
+        ctx: &mut TxContext,
+    ): CreditAccount {
+        CreditAccount {
+            id: object::new(ctx),
+            tenant_id,
+            customer_id,
+            balance,
+            seq,
         }
     }
 

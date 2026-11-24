@@ -1,13 +1,6 @@
 import 'dotenv/config';
 
-const contractVersion = (process.env.SUI_CONTRACT_VERSION ?? 'v1').trim().toLowerCase();
-
-function parseBooleanFlag(envValue: string | undefined, defaultValue: boolean): boolean {
-  if (envValue === undefined || envValue.trim() === '') {
-    return defaultValue;
-  }
-  return envValue.trim().toLowerCase() === 'true';
-}
+const contractVersion = (process.env.SUI_CONTRACT_VERSION ?? 'v2').trim().toLowerCase();
 
 export interface SignerConfig {
   port: number;
@@ -16,10 +9,7 @@ export interface SignerConfig {
   packageId: string;
   moduleName: string;
   adminCapId: string;
-  balanceId: string;
   contractVersion: string;
-  redeemEnabled: boolean;
-  anchorEnabled: boolean;
   serviceToken: string;
 }
 
@@ -30,9 +20,6 @@ export const config: SignerConfig = {
   packageId: process.env.SUI_PACKAGE_ID ?? '',
   moduleName: process.env.SUI_MODULE_NAME ?? 'octapoint',
   adminCapId: process.env.SUI_ADMIN_CAP_ID ?? '',
-  balanceId: process.env.SUI_BALANCE_ID ?? '',
   contractVersion,
-  redeemEnabled: parseBooleanFlag(process.env.SUI_REDEEM_ENABLED, contractVersion !== 'v0'),
-  anchorEnabled: parseBooleanFlag(process.env.SUI_ANCHOR_ENABLED, contractVersion !== 'v0'),
   serviceToken: process.env.SERVICE_TOKEN ?? 'replace-with-random-internal-token',
 };
