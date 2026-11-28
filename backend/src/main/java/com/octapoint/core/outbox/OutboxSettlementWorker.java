@@ -3,9 +3,10 @@ package com.octapoint.core.outbox;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.octapoint.core.audit.AuditService;
-import com.octapoint.core.chain.BalanceChangeRequest;
+import com.octapoint.core.chain.ChainSettlementRequest;
 import com.octapoint.core.chain.ChainClient;
 import com.octapoint.core.chain.ChainTransaction;
+import com.octapoint.core.ledger.CustomerChainAccountService;
 import com.octapoint.core.metrics.OctaPointMetrics;
 import com.octapoint.core.realtime.SseHub;
 import com.octapoint.core.shared.ApiException;
@@ -21,8 +22,6 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigInteger;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +35,7 @@ public class OutboxSettlementWorker {
 
     private final OutboxEventRepository outboxEventRepository;
     private final ChainClient chainClient;
+    private final CustomerChainAccountService customerChainAccountService;
     private final TenantService tenantService;
     private final WebhookService webhookService;
     private final SseHub sseHub;
@@ -49,6 +49,7 @@ public class OutboxSettlementWorker {
     public OutboxSettlementWorker(
             OutboxEventRepository outboxEventRepository,
             ChainClient chainClient,
+            CustomerChainAccountService customerChainAccountService,
             TenantService tenantService,
             WebhookService webhookService,
             SseHub sseHub,
@@ -60,6 +61,7 @@ public class OutboxSettlementWorker {
             @Value("${app.settlement.mode:LIVE}") String settlementMode) {
         this.outboxEventRepository = outboxEventRepository;
         this.chainClient = chainClient;
+        this.customerChainAccountService = customerChainAccountService;
         this.tenantService = tenantService;
         this.webhookService = webhookService;
         this.sseHub = sseHub;
@@ -68,7 +70,7 @@ public class OutboxSettlementWorker {
         this.objectMapper = objectMapper;
         this.workerEnabled = workerEnabled;
         this.maxRetries = maxRetries;
-        this.settlementMode = settlementMode != null ? settlementMode.toUpperCase() : "MOCK";
+        this.settlementMode = settlementMode != null ? settlementMode.toUpperCase() : "LIVE";
     }
 
     @Scheduled(fixedDelayString = "${app.settlement.poll-interval-ms:5000}")
@@ -80,8 +82,7 @@ public class OutboxSettlementWorker {
     }
 
     /**
-     * Processes pending outbox events sequentially per customer while batching eligible ISSUE
-     * operations into a single PTB (FR-26) and enforcing tenant gas quotas (FR-27).
+     * Processes events in sequence per customer and settles each event against its Sui account.
      */
     public synchronized int processPendingBatch() {
         List<OutboxEvent> pending = outboxEventRepository.findByStatusOrderByOrderKeyAscCreatedAtAsc("PENDING");
@@ -90,9 +91,7 @@ public class OutboxSettlementWorker {
         }
 
         Set<String> blockedCustomers = new HashSet<>();
-        Set<String> seenCustomerHead = new HashSet<>();
-        List<OutboxEvent> eligibleIssues = new ArrayList<>();
-        List<OutboxEvent> remainingEvents = new ArrayList<>();
+        int settledCount = 0;
 
         for (OutboxEvent evt : pending) {
             String customerKey = customerBlockKey(evt);
@@ -102,34 +101,6 @@ public class OutboxSettlementWorker {
             if (evt.getTenantId() != null && evt.getCustomerId() != null
                     && outboxEventRepository.existsByTenantIdAndCustomerIdAndStatus(evt.getTenantId(), evt.getCustomerId(), "FAILED")) {
                 blockedCustomers.add(customerKey);
-                continue;
-            }
-            if (isGasQuotaExceeded(evt)) {
-                pauseForGasQuota(evt);
-                blockedCustomers.add(customerKey);
-                continue;
-            }
-            if ("ISSUE".equalsIgnoreCase(evt.getEventType()) && !seenCustomerHead.contains(customerKey)) {
-                eligibleIssues.add(evt);
-                seenCustomerHead.add(customerKey);
-            } else {
-                seenCustomerHead.add(customerKey);
-                remainingEvents.add(evt);
-            }
-        }
-
-        int settledCount = 0;
-
-        // FR-26: If >= 2 head ISSUE events from distinct customers are pending, batch them in 1 Sui PTB!
-        if (eligibleIssues.size() >= 2) {
-            settledCount += settleIssueBatch(eligibleIssues, blockedCustomers);
-        } else {
-            remainingEvents.addAll(0, eligibleIssues);
-        }
-
-        for (OutboxEvent evt : remainingEvents) {
-            String customerKey = customerBlockKey(evt);
-            if (blockedCustomers.contains(customerKey)) {
                 continue;
             }
             if (isGasQuotaExceeded(evt)) {
@@ -148,79 +119,34 @@ public class OutboxSettlementWorker {
         return settledCount;
     }
 
-    private int settleIssueBatch(List<OutboxEvent> batch, Set<String> blockedCustomers) {
-        String effectiveMode = "LIVE".equalsIgnoreCase(settlementMode) ? "LIVE" : "MOCK";
-        Instant now = Instant.now();
-        List<BalanceChangeRequest> requests = new ArrayList<>();
-        for (OutboxEvent evt : batch) {
-            evt.setProcessingStartedAt(now);
-            outboxEventRepository.save(evt);
-            requests.add(new BalanceChangeRequest(customerBlockKey(evt), BigInteger.valueOf(extractPoints(evt.getPayload()))));
-        }
-
-        try {
-            ChainTransaction tx = chainClient.mintBatchRequests(requests);
-            long perEventGas = tx.gasMist() / Math.max(1, batch.size());
-            Map<String, Long> gasPerTenant = new HashMap<>();
-
-            int count = 0;
-            for (OutboxEvent evt : batch) {
-                evt.setSettlementMode(effectiveMode);
-                evt.setStatus("SETTLED");
-                evt.setLastError(null);
-                evt.setSettledAt(Instant.now());
-                evt.setGasUsedMist(perEventGas);
-                evt.setTxDigest("LIVE".equals(effectiveMode) ? tx.digest() : null);
-                outboxEventRepository.save(evt);
-
-                if (evt.getTenantId() != null) {
-                    gasPerTenant.merge(evt.getTenantId(), perEventGas, Long::sum);
-                }
-                metrics.recordSettlementSettled();
-                publishSse(evt);
-                webhookService.notifySettled(evt);
-                count++;
-            }
-            for (Map.Entry<String, Long> entry : gasPerTenant.entrySet()) {
-                tenantService.addGasUsed(entry.getKey(), entry.getValue());
-            }
-            return count;
-        } catch (Exception ex) {
-            log.warn("Batch PTB issue failed, falling back to single settlement: {}", ex.getMessage());
-            int count = 0;
-            for (OutboxEvent evt : batch) {
-                int ok = settleSingle(evt);
-                if (ok == 0) {
-                    blockedCustomers.add(customerBlockKey(evt));
-                } else {
-                    count += ok;
-                }
-            }
-            return count;
-        }
-    }
-
     private int settleSingle(OutboxEvent evt) {
-        String effectiveMode = "LIVE".equalsIgnoreCase(settlementMode) ? "LIVE" : "MOCK";
         evt.setProcessingStartedAt(Instant.now());
         outboxEventRepository.save(evt);
 
         try {
             long points = extractPoints(evt.getPayload());
-            String chainAccountId = customerBlockKey(evt);
-            BalanceChangeRequest changeReq = new BalanceChangeRequest(chainAccountId, BigInteger.valueOf(points));
+            if (evt.getTenantId() == null || evt.getCustomerId() == null || evt.getChainSeq() == null) {
+                throw new IllegalStateException("Settlement event is missing tenant, customer, or sequence");
+            }
+            String chainAccountId = customerChainAccountService.ensureAccount(evt.getTenantId(), evt.getCustomerId());
+            ChainSettlementRequest request = new ChainSettlementRequest(
+                    chainAccountId,
+                    BigInteger.valueOf(points),
+                    evt.getChainSeq(),
+                    evt.getId());
 
-            ChainTransaction tx = "REDEEM".equalsIgnoreCase(evt.getEventType())
-                    ? chainClient.redeem(changeReq)
-                    : chainClient.mint(changeReq);
+            ChainTransaction tx = switch (evt.getEventType().toUpperCase()) {
+                case "ISSUE" -> chainClient.settleIssue(request);
+                case "REDEEM" -> chainClient.settleRedeem(request);
+                default -> throw new IllegalStateException("Unsupported settlement event type: " + evt.getEventType());
+            };
 
-            evt.setSettlementMode(effectiveMode);
+            evt.setSettlementMode(settlementMode);
             evt.setStatus("SETTLED");
             evt.setLastError(null);
             evt.setSettledAt(Instant.now());
             evt.setGasUsedMist(tx.gasMist());
-            // SRS Section 5: MOCK settlement must never attach a fake or stale Sui Testnet digest
-            evt.setTxDigest("LIVE".equals(effectiveMode) ? tx.digest() : null);
+            evt.setTxDigest("LIVE".equals(settlementMode) ? tx.digest() : null);
             outboxEventRepository.save(evt);
 
             if (evt.getTenantId() != null && tx.gasMist() > 0) {

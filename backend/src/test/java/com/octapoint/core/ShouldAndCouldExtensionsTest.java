@@ -11,7 +11,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import com.octapoint.core.chain.TestChainClientConfiguration;
+import com.octapoint.core.ledger.Customer;
+import com.octapoint.core.ledger.CustomerRepository;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -39,6 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Import(TestChainClientConfiguration.class)
 @TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:octapoint_ext_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")
 class ShouldAndCouldExtensionsTest {
 
@@ -53,6 +60,9 @@ class ShouldAndCouldExtensionsTest {
 
     @Autowired
     private OutboxEventRepository outboxEventRepository;
+
+    @Autowired
+    private CustomerRepository customerRepository;
 
     @Test
     void shouldAndCouldExtensionsEndToEnd() throws Exception {
@@ -270,6 +280,12 @@ class ShouldAndCouldExtensionsTest {
             totalSettled += batch;
         }
         assertTrue(totalSettled >= 4);
+
+        Customer settledCustomer = customerRepository.findById(tenantId + ":EXT_C1").orElseThrow();
+        assertNotNull(settledCustomer.getSuiAccountId());
+        assertTrue(settledCustomer.getSuiAccountId().startsWith("mock_acc_"));
+        assertEquals(600L, settledCustomer.getBalance());
+        assertEquals(2L, settledCustomer.getChainSeq());
 
         mockMvc.perform(post("/api/admin/reconcile")
                         .header("Authorization", "Bearer " + adminToken))

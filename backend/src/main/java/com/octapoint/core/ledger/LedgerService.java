@@ -70,7 +70,7 @@ public class LedgerService {
         this.metrics = metrics;
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
-        this.settlementMode = settlementMode != null ? settlementMode.toUpperCase() : "MOCK";
+        this.settlementMode = settlementMode != null ? settlementMode.toUpperCase() : "LIVE";
     }
 
     public Map<String, Object> issue(

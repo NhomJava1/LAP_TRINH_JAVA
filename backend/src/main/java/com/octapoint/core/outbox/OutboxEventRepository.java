@@ -16,6 +16,9 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, String
 
     List<OutboxEvent> findByTenantIdAndStatus(String tenantId, String status);
 
+    List<OutboxEvent> findByTenantIdAndCustomerIdAndStatusOrderByChainSeqAsc(
+            String tenantId, String customerId, String status);
+
     List<OutboxEvent> findTop100ByOrderByCreatedAtDesc();
 
     List<OutboxEvent> findByAggregateIdIn(Collection<String> aggregateIds);
