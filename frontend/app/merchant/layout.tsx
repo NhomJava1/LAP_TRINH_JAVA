@@ -48,12 +48,12 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
   };
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
-      <aside className="w-64 bg-white border-r border-slate-200 p-5 flex flex-col justify-between">
+    <div className="portal-shell">
+      <aside className="portal-sidebar">
         <div>
           <div className="mb-6">
-            <div className="font-bold text-xl text-slate-900">OctaPoint Merchant</div>
-            <div className="text-xs text-slate-500 mt-1 truncate">{tenantName || email}</div>
+            <Link href="/" className="brand"><span className="brand-mark">O</span><span>OctaPoint</span></Link>
+            <div className="text-xs text-slate-500 mt-3 truncate">{tenantName || email}</div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {tenantStatus && (
                 <span
@@ -76,18 +76,14 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
             </div>
           </div>
 
-          <nav className="flex flex-col gap-1.5">
+          <nav className="portal-nav" aria-label="Điều hướng doanh nghiệp">
             {navItems.map((item) => {
               const active = pathname === item.href;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`px-3 py-2 rounded-lg text-sm font-medium transition ${
-                    active
-                      ? 'bg-blue-50 text-blue-700'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
+                  aria-current={active ? 'page' : undefined}
                 >
                   {item.label}
                 </Link>
@@ -98,12 +94,12 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
 
         <button
           onClick={handleLogout}
-          className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-600 hover:bg-slate-100 transition text-left"
+          className="portal-logout"
         >
           Đăng xuất
         </button>
       </aside>
-      <main className="flex-1 p-8 overflow-auto">{children}</main>
+      <main className="portal-main">{children}</main>
     </div>
   );
 }

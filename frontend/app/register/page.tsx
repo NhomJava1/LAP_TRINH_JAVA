@@ -46,10 +46,10 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-sm p-8">
+    <div className="flex min-h-screen items-center justify-center bg-[#f5f7f8] p-4">
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-md p-8">
         <div className="mb-6 text-center">
-          <Link href="/" className="text-sm font-semibold text-blue-600 hover:underline">
+          <Link href="/" className="text-sm font-semibold text-teal-700 hover:underline">
             ← Về trang chủ OctaPoint
           </Link>
           <h1 className="text-2xl font-bold text-slate-900 mt-2">Đăng ký Merchant</h1>
@@ -76,7 +76,7 @@ export default function RegisterPage() {
             </div>
             <Link
               href="/login"
-              className="block w-full text-center bg-blue-600 text-white py-2.5 rounded-lg font-medium hover:bg-blue-700 transition"
+              className="block w-full text-center bg-teal-700 text-white py-2.5 rounded font-medium hover:bg-teal-800 transition"
             >
               Chuyển đến trang Đăng nhập
             </Link>
@@ -99,7 +99,7 @@ export default function RegisterPage() {
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
                   placeholder="Siêu thị A"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-slate-300 rounded"
                   required
                 />
               </div>
@@ -112,7 +112,7 @@ export default function RegisterPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Nguyễn Văn A"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-slate-300 rounded"
                 />
               </div>
               <div>
@@ -122,7 +122,7 @@ export default function RegisterPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="merchant@sieuthia.vn"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-slate-300 rounded"
                   required
                 />
               </div>
