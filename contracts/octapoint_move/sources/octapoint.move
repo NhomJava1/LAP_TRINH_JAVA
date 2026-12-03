@@ -82,6 +82,7 @@ module octapoint_move::octapoint {
         });
     }
 
+    #[allow(lint(self_transfer))]
     public fun create_account(
         _: &AdminCap,
         tenant_id: vector<u8>,
@@ -98,6 +99,7 @@ module octapoint_move::octapoint {
         transfer::transfer(account, tx_context::sender(ctx));
     }
 
+    #[allow(lint(self_transfer))]
     public fun create_credit_account(
         _: &AdminCap,
         tenant_id: vector<u8>,

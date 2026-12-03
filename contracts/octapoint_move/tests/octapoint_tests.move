@@ -52,7 +52,7 @@ module octapoint_move::octapoint_tests {
     }
 
     #[test]
-    #[expected_failure(abort_code = 2)]
+    #[expected_failure(abort_code = 2, location = octapoint)]
     fun test_rejects_sequence_mismatch_replay() {
         let mut scenario = test_scenario::begin(@0xA);
         {
@@ -70,7 +70,7 @@ module octapoint_move::octapoint_tests {
     }
 
     #[test]
-    #[expected_failure(abort_code = 1)]
+    #[expected_failure(abort_code = 1, location = octapoint)]
     fun test_rejects_insufficient_balance_redeem() {
         let mut scenario = test_scenario::begin(@0xA);
         {
@@ -106,7 +106,7 @@ module octapoint_move::octapoint_tests {
     }
 
     #[test]
-    #[expected_failure(abort_code = 3)]
+    #[expected_failure(abort_code = 3, location = octapoint)]
     fun test_anchor_ledger_hash_rejects_invalid_length() {
         let mut scenario = test_scenario::begin(@0xA);
         {
