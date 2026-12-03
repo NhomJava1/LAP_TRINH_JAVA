@@ -37,6 +37,7 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
     { href: '/merchant', label: 'Tổng quan', ownerOnly: false },
     { href: '/merchant/analytics', label: 'Phân tích & Cảnh báo', ownerOnly: false },
     { href: '/merchant/history', label: 'Lịch sử & Số dư', ownerOnly: false },
+    { href: '/merchant/transactions', label: 'Tạo giao dịch', ownerOnly: true },
     { href: '/merchant/api-keys', label: 'Quản lý API Key', ownerOnly: true },
     { href: '/merchant/rule-config', label: 'Cấu hình Rule & Hạng', ownerOnly: true },
     { href: '/merchant/settings', label: 'Webhook, Staff & Billing', ownerOnly: true },
