@@ -9,7 +9,10 @@ import {
   settleIssue,
   settleRedeem,
   SignerUnconfiguredError,
+  suiClient,
 } from './sui.js';
+import { verifyContractFunctions } from './readiness.js';
+import { parseNonNegativeSafeInteger } from './validation.js';
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -57,9 +60,13 @@ app.get('/internal/balance', async (_request, response) => {
 
 app.post('/internal/anchor', async (request, response) => {
   const batchHash = request.body?.batchHash;
-  const entryCount = Number(request.body?.entryCount ?? 0);
+  const entryCount = parseNonNegativeSafeInteger(request.body?.entryCount ?? 0);
   if (typeof batchHash !== 'string' || !/^[0-9a-fA-F]{64}$/.test(batchHash)) {
     response.status(400).json({ error: 'batchHash must be a 64-char SHA-256 hex string' });
+    return;
+  }
+  if (entryCount === null) {
+    response.status(400).json({ error: 'entryCount must be a non-negative safe integer' });
     return;
   }
 
@@ -175,6 +182,10 @@ if (!isConfigured) {
 if (!config.serviceToken || config.serviceToken.toLowerCase().includes('replace')) {
   throw new Error('Signer requires a non-placeholder SERVICE_TOKEN before startup');
 }
+
+await verifyContractFunctions(name => suiClient.getMoveFunction({
+  packageId: config.packageId, moduleName: config.moduleName, name,
+}));
 
 app.listen(config.port, () => {
   console.log(`Signer listening on port ${config.port} (configured=${isConfigured})`);

@@ -7,6 +7,7 @@
     "build": "tsc",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
+    "preflight": "tsx src/preflight.ts",
     "test": "tsc --noEmit && tsx --test test/*.test.ts"
   },
   "keywords": [],
