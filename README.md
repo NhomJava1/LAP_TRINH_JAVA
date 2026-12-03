@@ -58,7 +58,7 @@ Trước khi cài đặt, hãy đảm bảo máy tính đã có các công cụ 
 
 | Công cụ | Phiên bản yêu cầu |
 |---|---|
-| Node.js | 18.x trở lên |
+| Node.js | 22.x LTS (phiên bản CI) |
 | npm | Đi kèm Node.js |
 | Java JDK | 25 |
 | Docker Desktop | Phiên bản mới nhất |
@@ -134,9 +134,24 @@ REDIS_PORT=6379
 
 API_KEY_MASTER_KEY=your-generated-master-key
 API_KEY_ADMIN_TOKEN=your-generated-admin-token
+JWT_SECRET=your-generated-jwt-secret
+DEFAULT_ADMIN_EMAIL=admin@example.com
+DEFAULT_ADMIN_PASSWORD=your-strong-local-password
+
+SETTLEMENT_MODE=LIVE
+SIGNER_BASE_URL=http://signer:3001
+SIGNER_SERVICE_TOKEN=your-random-internal-token
+SUI_RPC_URL=https://fullnode.testnet.sui.io:443
+SUI_PRIVATE_KEY=your-local-testnet-key
+SUI_PACKAGE_ID=your-published-v2-package-id
+SUI_MODULE_NAME=octapoint
+SUI_ADMIN_CAP_ID=your-v2-admin-cap-id
+SUI_CONTRACT_VERSION=v2
 
 SPRING_PROFILES_ACTIVE=prod
 ```
+
+Các giá trị Sui trong `.env.example` chỉ là placeholder. Cần publish contract v2 trên đúng network, dùng ví Signer có gas và đặt đúng Package ID/AdminCap trước khi chạy settlement thật.
 
 **Lưu ý bảo mật:**
 
@@ -164,7 +179,7 @@ Mở Docker Desktop và chờ đến khi Docker hoạt động bình thường.
 Tại thư mục gốc dự án, chạy:
 
 ```bash
-docker compose up -d --build postgres redis core
+docker compose up -d --build postgres redis signer core
 ```
 
 Lệnh này sẽ:
@@ -172,6 +187,7 @@ Lệnh này sẽ:
 - Build Docker Image cho Backend.
 - Khởi động PostgreSQL.
 - Khởi động Redis.
+- Khởi động Signer kết nối Sui.
 - Khởi động Core Backend.
 - Tự động thiết lập các phụ thuộc được khai báo trong Docker Compose.
 
@@ -188,6 +204,7 @@ Các dịch vụ cần hoạt động:
 | postgres | 5432 |
 | redis | 6379 |
 | core | 8080 |
+| signer | 3001 |
 
 ### Bước 4: Kiểm tra log Backend
 
@@ -256,6 +273,7 @@ Truy cập giao diện:
 http://localhost:3000
 
 **Lưu ý:** Nếu Frontend yêu cầu biến môi trường riêng, hãy kiểm tra file cấu hình mẫu hoặc tài liệu bên trong thư mục `frontend`.
+Frontend mặc định gọi Core tại `http://localhost:8080`; nếu dùng cổng hoặc host khác, build với `NEXT_PUBLIC_API_URL` trỏ tới Core đó.
 
 ## ⛓️ 8. Sui CLI và Smart Contract
 
@@ -445,7 +463,7 @@ Thay `8080` bằng cổng cần kiểm tra.
 3. Chạy lại:
 
 ```bash
-docker compose up -d --build postgres redis core
+docker compose up -d --build postgres redis signer core
 ```
 
 ### 11.3. Lỗi thiếu file .env
@@ -548,7 +566,7 @@ Lệnh này dừng và xóa các container nhưng giữ lại volume dữ liệu
 docker compose down -v
 ```
 
-**Cảnh báo:** Lệnh trên có thể xóa dữ liệu PostgreSQL đã lưu trong Docker volume. Chỉ sử dụng khi thực sự muốn làm sạch dữ liệu.
+Lệnh trên xóa các Docker volume, gồm dữ liệu PostgreSQL. Chỉ chạy với môi trường local dùng riêng cho kiểm thử sau khi xác nhận không cần giữ dữ liệu; không chạy trên môi trường dùng chung hoặc production.
 
 ---
 

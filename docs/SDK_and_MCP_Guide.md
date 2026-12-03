@@ -138,7 +138,7 @@ docker run --rm -v octapoint-m2:/root/.m2 -v "${PWD}/sdk-java:/workspace" -w /wo
 
 ### Nguyên tắc An toàn AI
 1. **Default Read-Only (`FR-17`)**: Mặc định chỉ đăng ký 4 công cụ đọc và khuyên dùng API Key có scope `READ`. Khi AI thử ghi bằng key `READ`, Gateway chặn cứng `HTTP 403 INSUFFICIENT_SCOPE`.
-2. **Human-in-the-Loop Write (`FR-32`)**: Hai công cụ ghi (`prepare_bonus_grant` và `confirm_bonus_grant`) chỉ được mở khi đặt `MCP_WRITE_TOOLS_ENABLED=true`, và bắt buộc người dùng xác nhận thủ công qua `confirmationToken` dùng một lần.
+2. **Human-in-the-Loop Write (`FR-32`)**: Hai công cụ ghi (`prepare_bonus_grant` và `confirm_bonus_grant`) chỉ được mở khi đặt `MCP_WRITE_TOOLS_ENABLED=true`, và bắt buộc người dùng xác nhận thủ công qua `confirmationToken`. Token hết hạn sau 5 phút trước lần submit đầu tiên; khi SDK trả lỗi hoặc mất kết nối sau lúc submit, token chuyển sang trạng thái có thể retry và phải được xác nhận lại bằng cùng token để giữ nguyên idempotency key. Không thể hủy một grant đã submit vì kết quả mạng có thể chưa xác định.
 3. Không bao giờ trả `apiSecret` trong output hoặc error log của MCP tool.
 
 ### Danh sách MCP Tools
@@ -148,8 +148,10 @@ docker run --rm -v octapoint-m2:/root/.m2 -v "${PWD}/sdk-java:/workspace" -w /wo
 | `list_customer_transactions` | Read (`FR-17`) | Liệt kê lịch sử `ISSUE` / `REDEEM` kèm `txDigest` |
 | `get_tenant_rules` | Read (`FR-17`) | Xem quy tắc earn/redeem, hạn điểm và hệ số Silver/Gold |
 | `get_tenant_summary` | Read (`FR-17`) | Xem tổng điểm lưu hành và thống kê Outbox |
-| `prepare_bonus_grant` | Write Step 1 (`FR-32`) | Tạo đề xuất thưởng điểm ở trạng thái `AWAITING_HUMAN_CONFIRMATION` (TTL 5 phút) |
-| `confirm_bonus_grant` | Write Step 2 (`FR-32`) | Chỉ thực thi `client.issue` khi `humanApproved = true` và token chưa dùng |
+| `prepare_bonus_grant` | Write Step 1 (`FR-32`) | Tạo đề xuất thưởng điểm ở trạng thái `AWAITING_HUMAN_CONFIRMATION` (TTL 5 phút trước submit) |
+| `confirm_bonus_grant` | Write Step 2 (`FR-32`) | Chỉ submit khi `humanApproved = true`; lỗi không xác định giữ token và idempotency key để retry, thành công mới tiêu thụ token |
+
+Trạng thái đề xuất hiện nằm trong bộ nhớ của tiến trình MCP. Khởi động lại server làm mất các token chưa hoàn tất; không được tạo đề xuất thay thế nếu một lần submit trước đó trả lỗi không xác định, hãy kiểm tra trạng thái giao dịch hoặc retry bằng token cũ trước.
 
 ### Cấu hình Stdio MCP Client (Claude Desktop / Cursor)
 ```json

@@ -32,11 +32,18 @@ Tài liệu hướng dẫn thao tác trên giao diện web Next.js (`http://loca
 - Bấm vào cột **Sui Tx Digest** (khi `settlementMode = LIVE`) để mở trực tiếp giao dịch trên `https://suiscan.xyz/testnet/tx/<digest>`.
 - Dùng ô lọc theo `Customer ID` để xem số dư và toàn bộ biến động của từng khách hàng.
 
-### 1.5. Phân tích & Cảnh báo Gian lận (`/merchant/analytics` — `FR-19`, `FR-22`)
+### 1.5. Tạo giao dịch từ Portal (`/merchant/transactions`)
+- **Cấp điểm**: nhập Customer ID, Order ID và số tiền VND; điểm được tính theo rule hiện hành.
+- **Đổi điểm**: nhập Customer ID, Order ID và số điểm cần đổi; backend từ chối nếu số dư không đủ.
+- Mỗi lần gửi có khóa idempotency. Nếu chưa rõ server đã nhận yêu cầu chưa, dùng **Gửi lại đúng yêu cầu** để tránh tạo giao dịch trùng.
+- Sau khi backend ghi nhận, settlement chạy bất đồng bộ. Mở **Lịch sử & Số dư** để theo dõi `PENDING`/`SETTLED` và digest Sui.
+- Chỉ Merchant Owner được tạo giao dịch; API backend tiếp tục kiểm tra vai trò và tenant từ JWT.
+
+### 1.6. Phân tích & Cảnh báo Gian lận (`/merchant/analytics` — `FR-19`, `FR-22`)
 - Thống kê tổng số giao dịch `ISSUE`/`REDEEM`, tỷ lệ đổi điểm (`redemptionRatePercent`), biểu đồ lưu lượng theo ngày và danh sách Top Khách hàng.
 - Bảng **Cảnh báo Bất thường (`FR-22`)**: Ghi nhận giao dịch cấp điểm lớn đột biến (`HIGH_SINGLE_ISSUE >= 5.000` điểm) hoặc tần suất cao (`HIGH_FREQUENCY_CUSTOMER >= 15` tx/phút).
 
-### 1.6. Webhook, Nhân viên & Hóa đơn SaaS (`/merchant/settings`)
+### 1.7. Webhook, Nhân viên & Hóa đơn SaaS (`/merchant/settings`)
 - **Webhook (`FR-28`)**: Cấu hình URL nhận sự kiện `settlement.settled` kèm `Webhook Secret` và bấm **Gửi Webhook Test** để kiểm tra chữ ký HMAC trên hệ thống merchant.
 - **Tài khoản STAFF (`FR-31`)**: Tạo tài khoản nhân viên thuộc doanh nghiệp để xem dashboard, lịch sử và analytics.
 - **Gói cước SaaS (`FR-20`)**: Xem lượng gas đã tiêu thụ (`gasUsedMist / gasQuotaMist`), hóa đơn tạm tính kỳ hiện tại (`SIMULATED`) và chuyển đổi giữa các gói `STARTER` / `GROWTH` / `ENTERPRISE`.
@@ -47,7 +54,7 @@ Tài liệu hướng dẫn thao tác trên giao diện web Next.js (`http://loca
 
 - Đăng nhập tại `/login` bằng tài khoản được Owner cấp; thanh bên sẽ gắn nhãn **`STAFF (Read-Only)`**.
 - Có quyền xem **Tổng quan** (`/merchant`), **Phân tích & Cảnh báo** (`/merchant/analytics`), **Lịch sử & Số dư** (`/merchant/history`) và nhận sự kiện SSE realtime.
-- Không thể truy cập các thao tác thay đổi API Key, Rule, Webhook, nhân viên hoặc gói cước (`HTTP 403 FORBIDDEN_MERCHANT_OWNER_ONLY`).
+- Không thể tạo giao dịch hoặc truy cập các thao tác thay đổi API Key, Rule, Webhook, nhân viên hoặc gói cước (`HTTP 403 FORBIDDEN_MERCHANT_OWNER_ONLY`).
 
 ---
 

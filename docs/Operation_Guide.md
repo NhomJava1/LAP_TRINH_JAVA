@@ -1,6 +1,6 @@
 # Hướng dẫn Vận hành & Kịch bản Demo End-to-End — OctaPoint MVP
 
-Tài liệu này mô tả cách khởi chạy toàn bộ hệ thống **OctaPoint (Credit-as-a-Service trên Sui Blockchain)** và kịch bản demo 9 bước đầy đủ từ Portal đến SDK và Sui Testnet Explorer.
+Tài liệu này mô tả cách khởi chạy toàn bộ hệ thống **OctaPoint (Credit-as-a-Service trên Sui Blockchain)** và kịch bản demo 10 bước từ Portal đến SDK, MCP và Sui Testnet Explorer.
 
 ---
 
@@ -13,16 +13,16 @@ Tài liệu này mô tả cách khởi chạy toàn bộ hệ thống **OctaPoin
 | **Swagger / OpenAPI** | springdoc-openapi | http://localhost:8080/swagger-ui.html | Tài liệu API tương tác |
 | **Signer Service** | Node.js / TypeScript (`@mysten/sui`) | http://localhost:3001 | Ký và gửi giao dịch lên Sui Testnet |
 | **PostgreSQL 15** | Docker Compose (`octapoint_postgres`) | `localhost:5432` | Nguồn dữ liệu có thẩm quyền (SSOT) |
-| **Redis 7** | Docker Compose (`octapoint_redis`) | `localhost:6379` | Lưu HMAC nonce chống replay attack |
+| **Redis 7** | Docker Compose (`octapoint_redis`) | `localhost:6379` | Lưu HMAC nonce chống replay và bộ đếm rate limit |
 
 ---
 
 ## 2. Khởi chạy toàn bộ hệ thống
 
 ### Bước 1: Chuẩn bị môi trường
-- Kiểm tra file `.env` tại thư mục gốc (hoặc copy từ `.env.example`):
-  - `SETTLEMENT_MODE=LIVE` để settlement thật lên Sui Testnet (hoặc `SETTLEMENT_MODE=MOCK` để chạy mô phỏng khi mất mạng/Testnet gián đoạn).
-- Nếu chạy chế độ `LIVE`, đảm bảo file `signer/.env` (không commit vào Git) đã có `SUI_PRIVATE_KEY`, `SUI_PACKAGE_ID`, `SUI_ADMIN_CAP_ID`, `SUI_BALANCE_ID` hợp lệ và ví Testnet có SUI gas.
+- Cấu hình file `.env` tại thư mục gốc (copy từ `.env.example` nếu chưa có). Compose chạy Core với production profile và yêu cầu `SETTLEMENT_MODE=LIVE`; không chuyển sang `MOCK` khi chạy stack này.
+- Chế độ mock chỉ dành cho backend test profile và các kiểm thử cô lập; khi Testnet gián đoạn, giữ settlement ở trạng thái chờ và chạy lại acceptance sau khi dịch vụ phục hồi.
+- Nếu chạy chế độ `LIVE`, đặt `SUI_PRIVATE_KEY`, `SUI_PACKAGE_ID`, `SUI_ADMIN_CAP_ID` và `SUI_CONTRACT_VERSION=v2` trong `.env` gốc; bảo đảm ví Signer có SUI Testnet làm gas. Compose truyền cấu hình này vào Signer.
 
 ### Bước 2: Khởi động Backend Stack bằng Docker Compose
 ```powershell
@@ -43,18 +43,18 @@ Mở trình duyệt tại http://localhost:3000.
 
 ---
 
-## 3. Tài khoản Admin mặc định (Seed tự động khi khởi động)
-- **Email:** `admin@octapoint.io`
-- **Mật khẩu:** `admin123`
+## 3. Tài khoản Admin khởi tạo
+- Email và mật khẩu lấy từ `DEFAULT_ADMIN_EMAIL` và `DEFAULT_ADMIN_PASSWORD` trong `.env` gốc.
+- Đổi mật khẩu mẫu trước khi khởi động môi trường dùng chung; không dùng thông tin đăng nhập kiểm thử trong production.
 
 ---
 
-## 4. Kịch bản Demo 9 bước (10 phút)
+## 4. Kịch bản Demo 10 bước (10 phút)
 
 | Bước | Vai trò | Thao tác trên hệ thống | Kết quả kiểm chứng |
 |---|---|---|---|
 | **1** | Merchant | Vào `/register`, đăng ký doanh nghiệp **"Siêu thị A"** | Tenant tạo thành công ở trạng thái `PENDING` |
-| **2** | Admin | Đăng nhập `/login` bằng `admin@octapoint.io`, vào `/admin/tenants`, bấm **Duyệt** | Tenant chuyển sang `APPROVED`, ghi vào Audit Log |
+| **2** | Admin | Đăng nhập `/login` bằng tài khoản bootstrap đã cấu hình trong `.env`, vào `/admin/tenants`, bấm **Duyệt** | Tenant chuyển sang `APPROVED`, ghi vào Audit Log |
 | **3** | Merchant | Đăng nhập tài khoản Merchant, vào `/merchant/api-keys` tạo API Key + vào `/merchant/rule-config` lưu `1000 VND = 1 điểm` | Secret chỉ hiển thị 1 lần; rule được lưu PostgreSQL |
 | **4** | Developer / SDK | Gọi `client.issue` cho khách `C1` với đơn hàng `100.000 VND` | Cấp `100` điểm, `settlementStatus = PENDING`, `chainSeq = 0` |
 | **5a** | Tester / SDK | Gửi lại request với **cùng `Idempotency-Key`**, timestamp/nonce mới | Trả về đúng `transactionId` cũ, số dư giữ nguyên `100` |
@@ -70,18 +70,18 @@ Mở trình duyệt tại http://localhost:3000.
 
 ## 5. Chạy kịch bản Demo tự động bằng TypeScript SDK & MCP Server
 
-Sau khi chạy Docker Compose (`postgres`, `redis`, `signer`, `core`), bạn có thể chạy toàn bộ 9 bước + Bước 10 qua CLI:
+Sau khi chạy Docker Compose (`postgres`, `redis`, `signer`, `core`), bạn có thể chạy demo qua CLI:
 
 ```powershell
 cd sdk-ts
-npm install
+npm ci
 npm run demo
 ```
 
 Chạy demo Bước 10 (AI Assistant qua MCP Server read-only `FR-17`):
 ```powershell
 cd mcp-server
-npm install
+npm ci
 npm run demo
 ```
 
@@ -106,9 +106,19 @@ npm run demo
 
 ## 6. Chạy kiểm thử tự động (CI & Local)
 
+- Cài dependencies của các module Node bằng `npm ci` trước lần chạy đầu tiên. Để chạy PostgreSQL/Redis integration tests, dùng một PostgreSQL database dùng riêng cho kiểm thử và Redis dùng riêng; không trỏ các biến này vào database sản xuất:
+  ```powershell
+  $env:OCTAPOINT_TEST_POSTGRES_URL = "jdbc:postgresql://localhost:5432/octapoint_test"
+  $env:OCTAPOINT_TEST_POSTGRES_USER = "octapoint_test"
+  $env:OCTAPOINT_TEST_POSTGRES_PASSWORD = "<test-password>"
+  $env:OCTAPOINT_TEST_REDIS_HOST = "localhost"
+  $env:OCTAPOINT_TEST_REDIS_PORT = "6379"
+  ```
+- Có thể chạy toàn bộ ma trận bên dưới bằng `./verify.ps1` từ thư mục gốc. Cần Java 25, Node.js 22, Docker đang chạy và dependencies của các module Node đã được cài.
 - **Backend (Unit + ArchUnit + Integration + Should/Could + NFR-03 Concurrency):**
   ```powershell
-  docker run --rm -v octapoint-m2:/root/.m2 -v "${PWD}/backend:/workspace" -w /workspace maven:3.9-eclipse-temurin-25 mvn --batch-mode verify
+  cd backend
+  mvn --batch-mode verify
   ```
 - **Java 25 SDK (`FR-25`):**
   ```powershell
@@ -119,7 +129,9 @@ npm run demo
 - **Sui Signer (`FR-26`, `FR-29`, `FR-30`):** `cd signer && npm test && npm run build`
 - **Move Contract:**
   ```powershell
-  docker run --rm -v sui-config:/root/.sui -v "${PWD}:/workspace" -w /workspace/contracts/octapoint_move lap_trinh_java-sui-cli move test
+  docker build -f docker/sui/Dockerfile -t octapoint-sui-cli .
+  docker run --rm -v "${PWD}/contracts:/workspace/contracts" -w /workspace/contracts/octapoint_move octapoint-sui-cli move build
+  docker run --rm -v "${PWD}/contracts:/workspace/contracts" -w /workspace/contracts/octapoint_move octapoint-sui-cli move test
   ```
 - **Frontend:** `cd frontend && npm run lint && npm run build`
 - **Load Test hiệu năng `NFR-01` (20 VU × 1.000 request/endpoint, yêu cầu Docker stack đang chạy):**
@@ -135,7 +147,9 @@ npm run demo
 | Tài liệu | Nội dung |
 |---|---|
 | [SDK_and_MCP_Guide.md](./SDK_and_MCP_Guide.md) | Hướng dẫn HMAC ADR-0003, TypeScript SDK, Java 25 SDK và MCP Server (`FR-17`, `FR-32`) |
-| [Database_and_Move_Specification.md](./Database_and_Move_Specification.md) | Đặc tả PostgreSQL Flyway `V1`–`V5` và Move Smart Contract `octapoint.move` |
+| [Database_and_Move_Specification.md](./Database_and_Move_Specification.md) | Đặc tả PostgreSQL Flyway `V1`–`V7` và Move Smart Contract `octapoint.move` |
 | [Test_Plan_and_Report.md](./Test_Plan_and_Report.md) | Kế hoạch kiểm thử, ma trận xác minh FR/NFR và báo cáo Load Test `NFR-01` |
 | [User_Manual.md](./User_Manual.md) | Hướng dẫn sử dụng Portal cho Merchant Owner, Staff và System Admin |
 | [Future_Work_Architecture.md](./Future_Work_Architecture.md) | Kiến trúc định hướng `v2.0` (`FR-16` zkLogin/Enoki, `FR-21` Walrus/Seal, `FR-24` ClickHouse CDC, Mainnet) |
+| [Project_Completion_Status_2026-12-02.md](./Project_Completion_Status_2026-12-02.md) | Quyết định giữ tech stack hiện có, kết quả kiểm chứng và giới hạn nghiệm thu |
+| [Project_Completion_Followup_2026-12-03.md](./Project_Completion_Followup_2026-12-03.md) | Các sửa đổi sau rà soát, kết quả kiểm thử và xác nhận còn lại |
