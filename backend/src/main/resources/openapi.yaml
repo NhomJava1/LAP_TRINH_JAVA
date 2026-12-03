@@ -532,6 +532,102 @@ paths:
                   type: object
                   additionalProperties: true
 
+  /api/portal/transactions/issue:
+    post:
+      tags: [Merchant Portal]
+      summary: Tạo giao dịch cấp điểm từ Portal
+      operationId: createPortalCreditIssue
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Khóa chống tạo trùng giao dịch khi gửi lại yêu cầu
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerId, orderId, amountVnd]
+              properties:
+                customerId:
+                  type: string
+                  minLength: 1
+                orderId:
+                  type: string
+                  minLength: 1
+                amountVnd:
+                  type: integer
+                  format: int64
+                  minimum: 1
+      responses:
+        '200':
+          description: Giao dịch đã được ghi nhận; settlement chạy bất đồng bộ
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Thiếu khóa idempotency hoặc dữ liệu không hợp lệ
+        '401':
+          description: Yêu cầu xác thực Portal
+        '403':
+          description: Chỉ Merchant owner của tenant đã duyệt được ghi giao dịch
+
+  /api/portal/transactions/redeem:
+    post:
+      tags: [Merchant Portal]
+      summary: Tạo giao dịch đổi điểm từ Portal
+      operationId: createPortalCreditRedemption
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Khóa chống tạo trùng giao dịch khi gửi lại yêu cầu
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerId, orderId, pointsToRedeem]
+              properties:
+                customerId:
+                  type: string
+                  minLength: 1
+                orderId:
+                  type: string
+                  minLength: 1
+                pointsToRedeem:
+                  type: integer
+                  format: int64
+                  minimum: 1
+      responses:
+        '200':
+          description: Giao dịch đã được ghi nhận; settlement chạy bất đồng bộ
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Thiếu khóa idempotency hoặc dữ liệu không hợp lệ
+        '401':
+          description: Yêu cầu xác thực Portal
+        '403':
+          description: Chỉ Merchant owner của tenant đã duyệt được ghi giao dịch
+        '422':
+          description: Khách hàng không đủ số dư điểm
+
   /api/portal/customers:
     get:
       tags: [Merchant Portal]
