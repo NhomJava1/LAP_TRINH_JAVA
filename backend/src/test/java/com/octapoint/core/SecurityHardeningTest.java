@@ -2,6 +2,7 @@ package com.octapoint.core;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.octapoint.core.security.RateLimitFilter;
+import com.octapoint.core.security.InMemoryRateLimitStore;
 import com.octapoint.core.shared.ApiException;
 import com.octapoint.core.shared.WebhookUrlValidator;
 import org.junit.jupiter.api.Test;
@@ -153,7 +154,7 @@ class SecurityHardeningTest {
 
     @Test
     void loginRateLimiterCannotBeBypassedWithSpoofedApiKeyHeader() throws Exception {
-        RateLimitFilter filter = new RateLimitFilter(120, 2);
+        RateLimitFilter filter = new RateLimitFilter(new InMemoryRateLimitStore(), 120, 2);
 
         for (int i = 0; i < 2; i++) {
             MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/portal/auth/login");

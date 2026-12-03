@@ -1,5 +1,6 @@
 package com.octapoint.core.security;
 
+import com.octapoint.core.shared.ApiException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,7 +13,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Instant;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 @Order(1)
@@ -20,11 +20,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private final long maxRequestsPerMinute;
     private final long maxLoginRequestsPerMinute;
-    private final ConcurrentHashMap<String, WindowCounter> counters = new ConcurrentHashMap<>();
+    private final RateLimitStore rateLimitStore;
 
     public RateLimitFilter(
+            RateLimitStore rateLimitStore,
             @Value("${app.security.rate-limit-capacity:120}") long maxRequestsPerMinute,
             @Value("${app.security.login-rate-limit-capacity:20}") long maxLoginRequestsPerMinute) {
+        if (maxRequestsPerMinute < 1 || maxLoginRequestsPerMinute < 1) {
+            throw new IllegalArgumentException("Rate limit capacities must be positive");
+        }
+        this.rateLimitStore = rateLimitStore;
         this.maxRequestsPerMinute = maxRequestsPerMinute;
         this.maxLoginRequestsPerMinute = maxLoginRequestsPerMinute;
     }
@@ -48,31 +53,34 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         boolean isLoginRoute = "/api/portal/auth/login".equals(path);
-        String apiKey = request.getHeader("X-OP-Key");
         String bucketKey;
         long limit;
         if (isLoginRoute) {
             bucketKey = "LOGIN_IP:" + request.getRemoteAddr();
             limit = maxLoginRequestsPerMinute;
-        } else if (path.startsWith("/api/merchant/v1/") && apiKey != null && !apiKey.isBlank()) {
-            bucketKey = "KEY:" + apiKey.trim();
-            limit = maxRequestsPerMinute;
         } else {
+            // The key header is untrusted here: HMAC authentication runs later in the filter chain.
             bucketKey = "IP:" + request.getRemoteAddr();
             limit = maxRequestsPerMinute;
         }
 
-        long nowMinute = Instant.now().getEpochSecond() / 60;
-        WindowCounter counter = counters.compute(bucketKey, (k, existing) -> {
-            if (existing == null || existing.minuteEpoch != nowMinute) {
-                return new WindowCounter(nowMinute, 1);
-            }
-            existing.count++;
-            return existing;
-        });
+        long nowSeconds = Instant.now().getEpochSecond();
+        long count;
+        try {
+            count = rateLimitStore.increment(bucketKey, nowSeconds / 60);
+        } catch (ApiException ex) {
+            response.setStatus(ex.getStatus());
+            response.setContentType("application/json");
+            response.setHeader("Cache-Control", "no-store");
+            response.getWriter().write("{\"error\":\"RATE_LIMIT_STORE_UNAVAILABLE\","
+                    + "\"message\":\"Rate limit protection store unavailable\",\"status\":503}");
+            return;
+        }
 
-        if (counter.count > limit) {
+        if (count > limit) {
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+            response.setHeader("Retry-After", Long.toString(60 - nowSeconds % 60));
+            response.setHeader("Cache-Control", "no-store");
             response.setContentType("application/json");
             response.getWriter()
                     .write("{\"error\":\"RATE_LIMITED\",\"message\":\"Rate limit exceeded\",\"status\":429}");
@@ -80,15 +88,5 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
-    }
-
-    private static final class WindowCounter {
-        final long minuteEpoch;
-        long count;
-
-        WindowCounter(long minuteEpoch, long count) {
-            this.minuteEpoch = minuteEpoch;
-            this.count = count;
-        }
     }
 }
