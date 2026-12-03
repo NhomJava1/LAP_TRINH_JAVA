@@ -1,7 +1,10 @@
 package com.octapoint.core.ledger;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -18,4 +21,18 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, String
     long countByTenantIdAndCustomerIdAndCreatedAtAfter(String tenantId, String customerId, Instant since);
 
     long countByTenantIdAndCreatedAtAfter(String tenantId, Instant since);
+
+    @Query("""
+            SELECT COALESCE(SUM(CASE WHEN e.type = 'ISSUE' THEN e.amount ELSE 0 END), 0) AS totalIssuedPoints,
+                   COALESCE(SUM(CASE WHEN e.type = 'REDEEM' THEN e.amount ELSE 0 END), 0) AS totalRedeemedPoints
+            FROM LedgerEntry e
+            WHERE e.tenantId = :tenantId
+            """)
+    DashboardTotals aggregateDashboardTotals(@Param("tenantId") String tenantId);
+
+    interface DashboardTotals {
+        BigDecimal getTotalIssuedPoints();
+
+        BigDecimal getTotalRedeemedPoints();
+    }
 }

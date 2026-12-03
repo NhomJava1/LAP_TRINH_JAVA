@@ -1,6 +1,8 @@
 package com.octapoint.core.outbox;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
@@ -30,4 +32,24 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, String
     long countByStatus(String status);
 
     long countByTenantIdAndStatus(String tenantId, String status);
+
+    @Query("""
+            SELECT COALESCE(SUM(CASE WHEN e.status = 'PENDING' THEN 1L ELSE 0L END), 0) AS pendingSettlements,
+                   COALESCE(SUM(CASE WHEN e.status = 'SETTLED' THEN 1L ELSE 0L END), 0) AS settledSettlements,
+                   COALESCE(SUM(CASE WHEN e.status = 'FAILED' THEN 1L ELSE 0L END), 0) AS failedSettlements,
+                   COALESCE(SUM(CASE WHEN e.status = 'PAUSED_GAS_QUOTA' THEN 1L ELSE 0L END), 0) AS pausedGasSettlements
+            FROM OutboxEvent e
+            WHERE e.tenantId = :tenantId
+            """)
+    DashboardTotals aggregateDashboardTotals(@Param("tenantId") String tenantId);
+
+    interface DashboardTotals {
+        long getPendingSettlements();
+
+        long getSettledSettlements();
+
+        long getFailedSettlements();
+
+        long getPausedGasSettlements();
+    }
 }

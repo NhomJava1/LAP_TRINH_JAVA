@@ -24,4 +24,18 @@ public interface CustomerRepository extends JpaRepository<Customer, String> {
     List<Customer> findByTenantIdOrderByCreatedAtDesc(String tenantId);
 
     long countByTenantId(String tenantId);
+
+    @Query("""
+            SELECT COALESCE(SUM(c.balance), 0) AS circulatingPoints,
+                   COUNT(c) AS totalCustomers
+            FROM Customer c
+            WHERE c.tenantId = :tenantId
+            """)
+    DashboardTotals aggregateDashboardTotals(@Param("tenantId") String tenantId);
+
+    interface DashboardTotals {
+        long getCirculatingPoints();
+
+        long getTotalCustomers();
+    }
 }
