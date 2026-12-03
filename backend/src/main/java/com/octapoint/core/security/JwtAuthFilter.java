@@ -65,11 +65,6 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String authHeader = request.getHeader("Authorization");
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             token = authHeader.substring(7).trim();
-        } else if ("/api/portal/events/stream".equals(path)) {
-            String queryToken = request.getParameter("token");
-            if (queryToken != null && !queryToken.isBlank()) {
-                token = queryToken.trim();
-            }
         }
 
         if (token == null || token.isBlank()) {

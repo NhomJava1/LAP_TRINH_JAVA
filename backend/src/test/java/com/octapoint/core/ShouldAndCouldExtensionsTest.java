@@ -366,8 +366,13 @@ class ShouldAndCouldExtensionsTest {
                         .header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/portal/events/stream?token=" + staffToken))
+        mockMvc.perform(get("/api/portal/events/stream")
+                        .header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/portal/events/stream?token=" + staffToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("AUTH_MISSING_TOKEN"));
 
         List<String> ownerOnlyGets = List.of("/api/portal/api-keys", "/api/portal/staff", "/api/portal/billing", "/api/portal/webhook");
         for (String path : ownerOnlyGets) {
