@@ -5,6 +5,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$RepositoryRoot = Split-Path -Parent $PSScriptRoot
 
 function Invoke-Check {
     param(
@@ -15,7 +16,7 @@ function Invoke-Check {
     )
 
     Write-Host "`n== $Name =="
-    Push-Location (Join-Path $PSScriptRoot $Directory)
+    Push-Location (Join-Path $RepositoryRoot $Directory)
     try {
         & $Command @Arguments
         if ($LASTEXITCODE -ne 0) {
@@ -32,7 +33,7 @@ if (-not [string]::IsNullOrWhiteSpace($env:OCTAPOINT_MAVEN_SETTINGS)) {
     $mavenSettings = @('--settings', $env:OCTAPOINT_MAVEN_SETTINGS)
 }
 else {
-    $repositorySettings = Join-Path $PSScriptRoot '.m2\settings.xml'
+    $repositorySettings = Join-Path $RepositoryRoot '.m2\settings.xml'
     if (Test-Path -LiteralPath $repositorySettings) {
         $mavenSettings = @('--settings', $repositorySettings)
         Write-Host "Using repository Maven settings: $repositorySettings"
@@ -55,7 +56,7 @@ Invoke-Check 'Signer build' 'signer' 'npm.cmd' @('run', 'build')
 Invoke-Check 'Frontend lint' 'frontend' 'npm.cmd' @('run', 'lint')
 Invoke-Check 'Frontend build' 'frontend' 'npm.cmd' @('run', 'build')
 
-$contractsPath = (Join-Path $PSScriptRoot 'contracts').Replace('\', '/')
+$contractsPath = (Join-Path $RepositoryRoot 'contracts').Replace('\', '/')
 $contractMount = "$contractsPath`:/workspace/contracts"
 if ($SkipDockerChecks) {
     Write-Warning 'Sui Move and Docker Compose checks were skipped by request.'

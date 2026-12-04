@@ -1,4 +1,4 @@
-﻿# OctaPoint — Credit-as-a-Service
+# OctaPoint — Credit-as-a-Service
 
 Nền tảng điểm thưởng đa doanh nghiệp: Java 25/Spring Boot xử lý nghiệp vụ, PostgreSQL lưu sổ cái, Redis bảo vệ HMAC và Signer đưa giao dịch lên Sui. Portal dùng Next.js; SDK Java/TypeScript và MCP hỗ trợ tích hợp merchant.
 
@@ -8,10 +8,10 @@ Cần Docker Desktop đang chạy, Node.js 22+ và Java 25/Maven cho kiểm th�
 
 ```powershell
 # Từ thư mục gốc; build và khởi động dịch vụ + portal
-powershell -ExecutionPolicy Bypass -File .\demo.ps1
+powershell -ExecutionPolicy Bypass -File .\test\demo.ps1
 
 # Tạo dữ liệu mẫu và kiểm tra các nhóm chức năng qua API thật/Sui
-powershell -ExecutionPolicy Bypass -File .\demo.ps1 -SkipBuild -Verify
+powershell -ExecutionPolicy Bypass -File .\test\demo.ps1 -SkipBuild -Verify
 ```
 
 Mở **http://localhost:3000/login**. Tài khoản owner/STAFF mẫu được lưu trong `.demo/accounts.local.json`; tài khoản admin lấy từ `DEFAULT_ADMIN_*` trong `.env`. Kết quả kiểm chứng nằm ở `.demo/acceptance.json`.
@@ -28,6 +28,7 @@ Xem [hướng dẫn demo](docs/Demo_Guide.md) để thao tác trên giao diện,
 | `mcp-server/` | MCP chỉ đọc và luồng cấp thưởng cần xác nhận |
 | `signer/` | Dịch vụ ký và gửi giao dịch Sui |
 | `contracts/octapoint_move/` | Package Move chính thức và kiểm thử |
+| `test/` | PowerShell entry points để chạy demo và kiểm thử |
 | `scripts/` | Cấu hình, kiểm tra demo API và browser |
 | `docs/` | Kiến trúc, API, hướng dẫn, báo cáo có ngày |
 
@@ -42,12 +43,12 @@ npm.cmd --prefix frontend run build
 npm.cmd --prefix frontend run start
 ```
 
-Core: http://localhost:8080; Signer dùng địa chỉ nội bộ `http://signer:3001`. Dùng `.\demo.ps1` nếu database demo chưa tồn tại trong volume PostgreSQL hiện có. Script demo không xóa database hoặc sửa lịch sử Flyway để bỏ qua lỗi.
+Core: http://localhost:8080; Signer dùng địa chỉ nội bộ `http://signer:3001`. Dùng `.\test\demo.ps1` nếu database demo chưa tồn tại trong volume PostgreSQL hiện có. Script demo không xóa database hoặc sửa lịch sử Flyway để bỏ qua lỗi.
 
 ## Kiểm thử
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\verify.ps1
+powershell -ExecutionPolicy Bypass -File .\test\verify.ps1
 ```
 
 Các lệnh tương đương theo module:

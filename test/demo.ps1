@@ -7,7 +7,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $PSScriptRoot
+$RepositoryRoot = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $RepositoryRoot
 
 function Invoke-DemoCommand {
     param([string]$Program, [string[]]$CommandArguments)
@@ -51,7 +52,7 @@ function Test-DemoPortal {
 }
 $portalReady = Test-DemoPortal
 $rebuildPortal = -not $SkipBuild -or -not (Test-Path -LiteralPath 'frontend/.next/BUILD_ID')
-$frontendPath = Join-Path $PSScriptRoot 'frontend'
+$frontendPath = Join-Path $RepositoryRoot 'frontend'
 if ($rebuildPortal -or -not $portalReady) {
     $listener = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($listener) {
@@ -73,7 +74,7 @@ if ($rebuildPortal) {
 if (-not $portalReady) {
     New-Item -ItemType Directory -Force '.demo' | Out-Null
     $nextCli = Join-Path $frontendPath 'node_modules/next/dist/bin/next'
-    $portal = Start-Process -FilePath (Get-Command node).Source -ArgumentList "`"$nextCli`"", 'start' -WorkingDirectory $frontendPath -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $PSScriptRoot '.demo/portal.log') -RedirectStandardError (Join-Path $PSScriptRoot '.demo/portal-error.log')
+    $portal = Start-Process -FilePath (Get-Command node).Source -ArgumentList "`"$nextCli`"", 'start' -WorkingDirectory $frontendPath -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $RepositoryRoot '.demo/portal.log') -RedirectStandardError (Join-Path $RepositoryRoot '.demo/portal-error.log')
     Set-Content '.demo/portal.pid' $portal.Id
     for ($attempt = 0; $attempt -lt 60; $attempt++) {
         $portal.Refresh()
@@ -97,6 +98,6 @@ if ($Verify) {
     $signerId = & docker @compose ps -q signer
     $signerImage = & docker inspect $signerId --format '{{.Config.Image}}'
     # Share Core networking so webhook tests use loopback; private-network SSRF protection stays enabled.
-    Invoke-DemoCommand docker @('run', '--rm', '--network', "container:$coreId", '-v', "${PSScriptRoot}:/workspace", '-w', '/workspace', '--entrypoint', 'node', $signerImage, 'scripts/demo-all.mjs')
+    Invoke-DemoCommand docker @('run', '--rm', '--network', "container:$coreId", '-v', "${RepositoryRoot}:/workspace", '-w', '/workspace', '--entrypoint', 'node', $signerImage, 'scripts/demo-all.mjs')
 }
-Write-Host 'Portal: http://localhost:3000/login; demo database ready. Run .\demo.ps1 -SkipBuild -Verify to seed and verify all feature groups.'
+Write-Host 'Portal: http://localhost:3000/login; demo database ready. Run .\test\demo.ps1 -SkipBuild -Verify to seed and verify all feature groups.'
