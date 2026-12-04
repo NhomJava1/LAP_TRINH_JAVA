@@ -31,6 +31,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -328,10 +330,10 @@ public class PortalController {
     public ResponseEntity<Map<String, Object>> getBilling(HttpServletRequest request) {
         PortalPrincipal principal = requireMerchantOwner(request);
         Tenant tenant = tenantService.getTenant(principal.tenantId());
-        Map<String, Object> stats = ledgerService.getTenantDashboardStats(tenant.getId());
-        long txCount = ((Number) stats.getOrDefault("totalIssuedPoints", 0L)).longValue() > 0
-                ? ledgerService.getHistory(tenant.getId(), null).size()
-                : 0L;
+        YearMonth period = YearMonth.now(ZoneOffset.UTC);
+        Instant start = period.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant end = period.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        long txCount = ledgerService.countTransactionsInPeriod(tenant.getId(), start, end);
 
         String plan = tenant.getSubscriptionPlan() != null ? tenant.getSubscriptionPlan() : "STARTER";
         long baseFeeVnd = switch (plan) {
@@ -350,7 +352,7 @@ public class PortalController {
         res.put("baseFeeVnd", baseFeeVnd);
         res.put("usageFeeVnd", perTxFeeVnd);
         res.put("totalInvoiceVnd", totalEstimatedVnd);
-        res.put("invoicePeriod", Instant.now().toString().substring(0, 7));
+        res.put("invoicePeriod", period.toString());
         res.put("billingMode", "SIMULATED");
         return ResponseEntity.ok(res);
     }

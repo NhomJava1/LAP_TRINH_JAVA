@@ -13,6 +13,35 @@ jobs:
   backend:
     name: Backend build & verify (Unit + ArchUnit + Integration + Concurrency)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: octapoint_test
+          POSTGRES_USER: octapoint_test
+          POSTGRES_PASSWORD: octapoint_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U octapoint_test -d octapoint_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      OCTAPOINT_TEST_POSTGRES_URL: jdbc:postgresql://localhost:5432/octapoint_test
+      OCTAPOINT_TEST_POSTGRES_USER: octapoint_test
+      OCTAPOINT_TEST_POSTGRES_PASSWORD: octapoint_test
+      OCTAPOINT_TEST_REDIS_HOST: localhost
+      OCTAPOINT_TEST_REDIS_PORT: "6379"
     defaults:
       run:
         working-directory: backend
@@ -112,6 +141,23 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+  move-contract:
+    name: Sui Move build & test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Sui CLI image
+        run: docker build -f docker/sui/Dockerfile -t octapoint-sui-cli .
+
+      - name: Build and test Move package
+        run: >-
+          docker run --rm --entrypoint bash
+          -v "$GITHUB_WORKSPACE/contracts:/workspace/contracts"
+          -w /workspace/contracts/octapoint_move
+          octapoint-sui-cli -lc 'sui client new-address ed25519 >/dev/null 2>&1 && sui move build && sui move test'
 
   docker:
     name: Docker Compose build

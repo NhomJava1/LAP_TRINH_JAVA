@@ -7,3 +7,6 @@ Sui = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-fram
 
 [addresses]
 octapoint_move = "0x0"
+
+[package.environment.local]
+published-at = "0x0"

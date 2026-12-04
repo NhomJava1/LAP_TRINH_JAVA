@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { API_BASE, apiFetch } from '@/lib/api';
+import { connectAuthenticatedSse } from '@/lib/sseClient.mjs';
 import { useAuthStore } from '@/store/autoStore';
 
 interface TransactionItem {
@@ -82,31 +83,35 @@ export default function MerchantHistoryPage() {
       };
     }
 
-    const es = new EventSource(`${API_BASE}/api/portal/events/stream?token=${encodeURIComponent(token)}`);
-    es.onopen = () => {
-      if (active) setSseConnected(true);
-    };
-    es.onerror = () => {
-      if (active) setSseConnected(false);
-    };
-    es.addEventListener('settlement-update', () => {
-      if (!active) return;
-      Promise.all([
-        apiFetch<TransactionItem[]>('/api/portal/transactions'),
-        apiFetch<CustomerBalanceItem[]>('/api/portal/customers'),
-      ])
-        .then(([txData, custData]) => {
-          if (active) {
-            setTransactions(txData);
-            setCustomers(custData);
-          }
-        })
-        .catch(() => {});
-    });
+    const sse = connectAuthenticatedSse(
+      `${API_BASE}/api/portal/events/stream`,
+      token,
+      (event) => {
+        if (event.event !== 'settlement-update') return;
+        if (!active) return;
+        Promise.all([
+          apiFetch<TransactionItem[]>('/api/portal/transactions'),
+          apiFetch<CustomerBalanceItem[]>('/api/portal/customers'),
+        ])
+          .then(([txData, custData]) => {
+            if (active) {
+              setTransactions(txData);
+              setCustomers(custData);
+            }
+          })
+          .catch(() => {});
+      },
+      () => {
+        if (active) setSseConnected(true);
+      },
+      () => {
+        if (active) setSseConnected(false);
+      },
+    );
 
     return () => {
       active = false;
-      es.close();
+      sse.close();
     };
   }, [token]);
 

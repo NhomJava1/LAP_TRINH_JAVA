@@ -43,7 +43,7 @@ public class OutboxEvent implements Persistable<String> {
     private String status = "PENDING";
 
     @Column(name = "settlement_mode", nullable = false, length = 20)
-    private String settlementMode = "MOCK";
+    private String settlementMode = "LIVE";
 
     @Column(name = "chain_seq")
     private Long chainSeq;

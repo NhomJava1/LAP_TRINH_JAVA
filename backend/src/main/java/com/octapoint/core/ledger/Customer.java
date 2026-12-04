@@ -22,6 +22,9 @@ public class Customer {
     @Column(name = "external_customer_id", length = 128)
     private String externalCustomerId;
 
+    @Column(name = "sui_account_id", length = 128)
+    private String suiAccountId;
+
     @Column(nullable = false)
     private Long balance = 0L;
 
@@ -66,6 +69,14 @@ public class Customer {
 
     public void setExternalCustomerId(String externalCustomerId) {
         this.externalCustomerId = externalCustomerId;
+    }
+
+    public String getSuiAccountId() {
+        return suiAccountId;
+    }
+
+    public void setSuiAccountId(String suiAccountId) {
+        this.suiAccountId = suiAccountId;
     }
 
     public Long getBalance() {

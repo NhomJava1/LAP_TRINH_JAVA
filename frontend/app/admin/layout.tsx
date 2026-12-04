@@ -45,25 +45,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
-      <aside className="w-64 bg-slate-900 text-white p-5 flex flex-col justify-between">
+    <div className="portal-shell">
+      <aside className="portal-sidebar">
         <div>
           <div className="mb-6">
-            <h2 className="font-bold text-xl text-emerald-400">OctaPoint Admin</h2>
-            <p className="text-xs text-slate-400 mt-1 truncate">{email}</p>
+            <Link href="/" className="brand"><span className="brand-mark">O</span><span>OctaPoint</span></Link>
+            <p className="text-xs text-slate-500 mt-3 truncate">Quản trị · {email}</p>
           </div>
-          <nav className="flex flex-col gap-1.5">
+          <nav className="portal-nav" aria-label="Điều hướng quản trị">
             {navItems.map((item) => {
               const active = pathname === item.href;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`px-3 py-2 rounded-lg text-sm font-medium transition ${
-                    active
-                      ? 'bg-slate-800 text-white'
-                      : 'text-slate-300 hover:bg-slate-800/70'
-                  }`}
+                  aria-current={active ? 'page' : undefined}
                 >
                   {item.label}
                 </Link>
@@ -74,13 +70,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         <button
           onClick={handleLogout}
-          className="w-full px-3 py-2 rounded-lg border border-slate-700 text-sm text-slate-300 hover:bg-slate-800 transition text-left"
+          className="portal-logout"
         >
           Đăng xuất
         </button>
       </aside>
 
-      <main className="flex-1 p-8 overflow-auto text-slate-900">{children}</main>
+      <main className="portal-main">{children}</main>
     </div>
   );
 }

@@ -1,5 +1,9 @@
 spring:
   datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    driver-class-name: org.postgresql.Driver
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     hikari:
       maximum-pool-size: 32
       minimum-idle: 8
@@ -15,6 +19,12 @@ spring:
 logging:
   level:
     org.hibernate.SQL: WARN
+
+app:
+  security:
+    jwt-secret: ${JWT_SECRET}
+    default-admin-email: ${DEFAULT_ADMIN_EMAIL}
+    default-admin-password: ${DEFAULT_ADMIN_PASSWORD}
 
 management:
   endpoints:

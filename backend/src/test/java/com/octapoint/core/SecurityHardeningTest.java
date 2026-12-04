@@ -2,17 +2,21 @@ package com.octapoint.core;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.octapoint.core.security.RateLimitFilter;
+import com.octapoint.core.security.InMemoryRateLimitStore;
 import com.octapoint.core.shared.ApiException;
 import com.octapoint.core.shared.WebhookUrlValidator;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import com.octapoint.core.chain.TestChainClientConfiguration;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -30,6 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Import(TestChainClientConfiguration.class)
 @TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:octapoint_sec_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")
 class SecurityHardeningTest {
 
@@ -148,7 +154,7 @@ class SecurityHardeningTest {
 
     @Test
     void loginRateLimiterCannotBeBypassedWithSpoofedApiKeyHeader() throws Exception {
-        RateLimitFilter filter = new RateLimitFilter(120, 2);
+        RateLimitFilter filter = new RateLimitFilter(new InMemoryRateLimitStore(), 120, 2);
 
         for (int i = 0; i < 2; i++) {
             MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/portal/auth/login");

@@ -1,0 +1,266 @@
+'use client';
+
+import Link from 'next/link';
+import { FormEvent, useState } from 'react';
+import { apiFetch } from '@/lib/api';
+import { useAuthStore } from '@/store/autoStore';
+
+type TransactionKind = 'issue' | 'redeem';
+
+interface TransactionResult {
+  transactionId: string;
+  customerId: string;
+  orderId: string;
+  pointsIssued?: number;
+  pointsRedeemed?: number;
+  balance?: number;
+  remainingBalance?: number;
+  settlementStatus?: string;
+  settlementMode?: string;
+  txDigest?: string | null;
+}
+
+interface PendingTransaction {
+  kind: TransactionKind;
+  customerId: string;
+  orderId: string;
+  value: number;
+  idempotencyKey: string;
+}
+
+export default function MerchantTransactionsPage() {
+  const role = useAuthStore((state) => state.role);
+  const tenantStatus = useAuthStore((state) => state.tenantStatus);
+  const [kind, setKind] = useState<TransactionKind>('issue');
+  const [customerId, setCustomerId] = useState('');
+  const [orderId, setOrderId] = useState('');
+  const [value, setValue] = useState('');
+  const [pending, setPending] = useState<PendingTransaction | null>(null);
+  const [result, setResult] = useState<TransactionResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const isOwner = role === 'MERCHANT';
+  const canTransact = isOwner && tenantStatus === 'APPROVED';
+
+  const sendTransaction = async (transaction: PendingTransaction) => {
+    setSubmitting(true);
+    setError(null);
+    setResult(null);
+
+    const path = `/api/portal/transactions/${transaction.kind}`;
+    const body = transaction.kind === 'issue'
+      ? {
+          customerId: transaction.customerId,
+          orderId: transaction.orderId,
+          amountVnd: transaction.value,
+        }
+      : {
+          customerId: transaction.customerId,
+          orderId: transaction.orderId,
+          pointsToRedeem: transaction.value,
+        };
+
+    try {
+      const response = await apiFetch<TransactionResult>(path, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': transaction.idempotencyKey },
+        body: JSON.stringify(body),
+      });
+      setResult(response);
+      setPending(null);
+      setOrderId('');
+      setValue('');
+    } catch (requestError) {
+      setPending(transaction);
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Không thể xác nhận kết quả giao dịch. Hãy gửi lại đúng yêu cầu đang chờ.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending) {
+      void sendTransaction(pending);
+      return;
+    }
+
+    const amount = Number(value);
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      setError(kind === 'issue'
+        ? 'Số tiền VND phải là số nguyên dương.'
+        : 'Số điểm phải là số nguyên dương.');
+      return;
+    }
+
+    const transaction: PendingTransaction = {
+      kind,
+      customerId: customerId.trim(),
+      orderId: orderId.trim(),
+      value: amount,
+      idempotencyKey: crypto.randomUUID(),
+    };
+    setPending(transaction);
+    void sendTransaction(transaction);
+  };
+
+  const abandonPending = () => {
+    const confirmed = window.confirm(
+      'Yêu cầu trước có thể đã được ghi nhận. Hủy và tạo yêu cầu mới sẽ dùng khóa chống trùng khác, vì vậy hãy kiểm tra lịch sử giao dịch trước.',
+    );
+    if (!confirmed) return;
+    setPending(null);
+    setError(null);
+  };
+
+  const amountLabel = kind === 'issue' ? 'Số tiền đơn hàng (VND)' : 'Số điểm cần đổi';
+  const amountPlaceholder = kind === 'issue' ? '100000' : '30';
+  const points = result?.pointsIssued ?? result?.pointsRedeemed;
+  const balance = result?.balance ?? result?.remainingBalance;
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div>
+        <p className="text-sm font-medium text-teal-700">Merchant Portal</p>
+        <h1 className="mt-1 text-2xl font-bold text-slate-900">Tạo giao dịch điểm</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Giao dịch được ghi vào sổ cái trước; Signer sẽ settlement lên Sui bất đồng bộ.
+        </p>
+      </div>
+
+      {!isOwner && (
+        <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Tài khoản Staff chỉ có quyền xem. Merchant owner mới có thể tạo giao dịch.
+        </div>
+      )}
+      {isOwner && !canTransact && (
+        <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Tenant cần được Admin duyệt trước khi tạo giao dịch.
+        </div>
+      )}
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Loại giao dịch">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={kind === 'issue'}
+            disabled={!canTransact || submitting || pending !== null}
+            onClick={() => { setKind('issue'); setError(null); setResult(null); }}
+            className={`rounded-lg px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${kind === 'issue' ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+          >
+            Cấp điểm
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={kind === 'redeem'}
+            disabled={!canTransact || submitting || pending !== null}
+            onClick={() => { setKind('redeem'); setError(null); setResult(null); }}
+            className={`rounded-lg px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${kind === 'redeem' ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+          >
+            Đổi điểm
+          </button>
+        </div>
+
+        {pending && (
+          <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <p className="font-semibold">Yêu cầu trước chưa xác nhận được kết quả.</p>
+            <p className="mt-1">Gửi lại sẽ dùng cùng khóa idempotency để tránh ghi trùng giao dịch.</p>
+            <button
+              type="button"
+              onClick={abandonPending}
+              className="mt-3 text-sm font-semibold underline underline-offset-2"
+            >
+              Bỏ yêu cầu đang chờ
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <fieldset disabled={!canTransact || submitting || pending !== null} className="space-y-4 disabled:opacity-70">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700">Customer ID</span>
+              <input
+                required
+                value={pending?.customerId ?? customerId}
+                onChange={(event) => setCustomerId(event.target.value)}
+                placeholder="CUST-001"
+                autoComplete="off"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+              />
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700">Order / Business Transaction ID</span>
+              <input
+                required
+                value={pending?.orderId ?? orderId}
+                onChange={(event) => setOrderId(event.target.value)}
+                placeholder="ORD-2026-001"
+                autoComplete="off"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+              />
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700">{amountLabel}</span>
+              <input
+                required
+                type="number"
+                min="1"
+                step="1"
+                inputMode="numeric"
+                value={pending?.value ?? value}
+                onChange={(event) => setValue(event.target.value)}
+                placeholder={amountPlaceholder}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+              />
+            </label>
+          </fieldset>
+
+          {error && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={!canTransact || submitting}
+            className="w-full rounded-lg bg-teal-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+          >
+            {submitting ? 'Đang gửi…' : pending ? 'Gửi lại đúng yêu cầu' : kind === 'issue' ? 'Cấp điểm' : 'Đổi điểm'}
+          </button>
+        </form>
+      </section>
+
+      {result && (
+        <section aria-live="polite" className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950 sm:p-6">
+          <h2 className="text-lg font-bold">Đã ghi nhận giao dịch</h2>
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+            <div><dt className="text-emerald-800">Transaction ID</dt><dd className="mt-1 break-all font-mono">{result.transactionId}</dd></div>
+            <div><dt className="text-emerald-800">Customer</dt><dd className="mt-1 font-medium">{result.customerId}</dd></div>
+            <div><dt className="text-emerald-800">Điểm giao dịch</dt><dd className="mt-1 font-semibold">{points?.toLocaleString('vi-VN') ?? '—'}</dd></div>
+            <div><dt className="text-emerald-800">Số dư sau giao dịch</dt><dd className="mt-1 font-semibold">{balance?.toLocaleString('vi-VN') ?? '—'}</dd></div>
+            <div><dt className="text-emerald-800">Settlement</dt><dd className="mt-1 font-semibold">{result.settlementStatus ?? 'PENDING'}</dd></div>
+            <div><dt className="text-emerald-800">Mode</dt><dd className="mt-1 font-semibold">{result.settlementMode ?? 'LIVE'}</dd></div>
+          </dl>
+          <p className="mt-4 text-sm text-emerald-900">
+            Trạng thái on-chain và digest sẽ xuất hiện trong lịch sử khi Signer hoàn tất settlement.
+          </p>
+          <Link href="/merchant/history" className="mt-4 inline-block text-sm font-semibold text-teal-800 underline underline-offset-2">
+            Mở lịch sử giao dịch
+          </Link>
+        </section>
+      )}
+
+      <p className="text-xs leading-5 text-slate-500">
+        Giao dịch đã ghi vào sổ cái sẽ không tự mất nếu settlement đang chờ. Nếu kết quả gửi không rõ, hãy dùng nút gửi lại để giữ nguyên khóa chống trùng.
+      </p>
+    </div>
+  );
+}

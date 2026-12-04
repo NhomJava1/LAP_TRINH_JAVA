@@ -21,6 +21,7 @@ app:
     default-admin-email: admin@octapoint.io
     default-admin-password: admin123
     nonce-store: memory
+    rate-limit-store: memory
     webhook:
       allow-local-targets: true
   settlement:

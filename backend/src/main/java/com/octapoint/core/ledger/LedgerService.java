@@ -70,7 +70,7 @@ public class LedgerService {
         this.metrics = metrics;
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
-        this.settlementMode = settlementMode != null ? settlementMode.toUpperCase() : "MOCK";
+        this.settlementMode = settlementMode != null ? settlementMode.toUpperCase() : "LIVE";
     }
 
     public Map<String, Object> issue(
@@ -399,27 +399,19 @@ public class LedgerService {
     }
 
     public Map<String, Object> getTenantDashboardStats(String tenantId) {
-        List<Customer> customers = customerRepository.findByTenantIdOrderByCreatedAtDesc(tenantId);
-        long circulatingPoints = customers.stream().mapToLong(Customer::getBalance).sum();
-        List<LedgerEntry> recent = ledgerEntryRepository.findTop100ByTenantIdOrderByCreatedAtDesc(tenantId);
-        long totalIssued = recent.stream()
-                .filter(e -> "ISSUE".equals(e.getType()))
-                .mapToLong(e -> e.getAmount().longValue())
-                .sum();
-        long totalRedeemed = recent.stream()
-                .filter(e -> "REDEEM".equals(e.getType()))
-                .mapToLong(e -> e.getAmount().longValue())
-                .sum();
+        CustomerRepository.DashboardTotals customers = customerRepository.aggregateDashboardTotals(tenantId);
+        LedgerEntryRepository.DashboardTotals ledger = ledgerEntryRepository.aggregateDashboardTotals(tenantId);
+        OutboxEventRepository.DashboardTotals settlements = outboxEventRepository.aggregateDashboardTotals(tenantId);
 
         Map<String, Object> stats = new LinkedHashMap<>();
-        stats.put("circulatingPoints", circulatingPoints);
-        stats.put("totalCustomers", (long) customers.size());
-        stats.put("totalIssuedPoints", totalIssued);
-        stats.put("totalRedeemedPoints", totalRedeemed);
-        stats.put("pendingSettlements", outboxEventRepository.countByTenantIdAndStatus(tenantId, "PENDING"));
-        stats.put("settledSettlements", outboxEventRepository.countByTenantIdAndStatus(tenantId, "SETTLED"));
-        stats.put("failedSettlements", outboxEventRepository.countByTenantIdAndStatus(tenantId, "FAILED"));
-        stats.put("pausedGasSettlements", outboxEventRepository.countByTenantIdAndStatus(tenantId, "PAUSED_GAS_QUOTA"));
+        stats.put("circulatingPoints", customers.getCirculatingPoints());
+        stats.put("totalCustomers", customers.getTotalCustomers());
+        stats.put("totalIssuedPoints", ledger.getTotalIssuedPoints().longValue());
+        stats.put("totalRedeemedPoints", ledger.getTotalRedeemedPoints().longValue());
+        stats.put("pendingSettlements", settlements.getPendingSettlements());
+        stats.put("settledSettlements", settlements.getSettledSettlements());
+        stats.put("failedSettlements", settlements.getFailedSettlements());
+        stats.put("pausedGasSettlements", settlements.getPausedGasSettlements());
         stats.put("settlementMode", settlementMode);
         return stats;
     }
@@ -496,6 +488,11 @@ public class LedgerService {
 
     public long countTotalTransactions() {
         return ledgerEntryRepository.count();
+    }
+
+    public long countTransactionsInPeriod(String tenantId, Instant start, Instant end) {
+        return ledgerEntryRepository.countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+                tenantId, start, end);
     }
 
     public long countRecentTenantTransactions(String tenantId, Instant since) {

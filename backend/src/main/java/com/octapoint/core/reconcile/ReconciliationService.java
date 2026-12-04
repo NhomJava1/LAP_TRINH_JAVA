@@ -55,29 +55,37 @@ public class ReconciliationService {
         }
 
         BigInteger onChainRaw = chainClient.readTotalChainBalance();
-        long onChain = onChainRaw != null ? onChainRaw.longValue() : 0L;
+        if (onChainRaw == null || onChainRaw.signum() < 0) {
+            throw new IllegalStateException("Signer returned an invalid total Sui account balance");
+        }
         long netDbBalance = dbIssued - dbRedeemed;
-        long delta = onChain - dbIssued;
+        BigInteger expectedBalance = BigInteger.valueOf(netDbBalance);
+        BigInteger deltaRaw = onChainRaw.subtract(expectedBalance);
+        if (deltaRaw.compareTo(BigInteger.valueOf(Long.MIN_VALUE)) < 0
+                || deltaRaw.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) > 0) {
+            throw new IllegalStateException("Sui reconciliation delta exceeds the backend numeric range");
+        }
+        long delta = deltaRaw.longValue();
 
         String status;
         String details;
-        if (onChain == netDbBalance || delta == 0L) {
+        if (onChainRaw.equals(expectedBalance)) {
             status = "MATCHED";
-            details = "PostgreSQL settled points match on-chain balance exactly.";
-        } else if (onChain > dbIssued) {
-            status = "MATCHED_WITH_HISTORY";
-            details = "Shared Sui Balance object contains " + onChain
-                    + " total points (includes historical sprint issues; current DB settled issues=" + dbIssued + ").";
+            details = "PostgreSQL settled points match the sum of all Sui CreditAccount balances exactly.";
         } else {
             status = "MISMATCH_ALERT";
-            details = "On-chain balance (" + onChain + ") is lower than DB settled issues (" + dbIssued + ").";
+            details = "Sui CreditAccount balance total (" + onChainRaw + ") differs from DB net settled balance ("
+                    + netDbBalance + ").";
         }
 
         ReconciliationReport report = new ReconciliationReport();
         report.setId("rec_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
         report.setDbSettledIssuePoints(dbIssued);
         report.setDbSettledRedeemPoints(dbRedeemed);
-        report.setChainBalanceValue(onChain);
+        if (onChainRaw.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) > 0) {
+            throw new IllegalStateException("Sui balance exceeds the backend numeric range");
+        }
+        report.setChainBalanceValue(onChainRaw.longValue());
         report.setDeltaPoints(delta);
         report.setStatus(status);
         report.setDetails(details);

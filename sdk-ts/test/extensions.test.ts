@@ -67,27 +67,34 @@ test('OfflineCreditQueue preserves FIFO order and idempotencyKey across partial 
     },
   });
 
-  assert.equal(firstFlush.processed, 2);
-  assert.equal(firstFlush.remaining, 1);
-  assert.equal(firstFlush.errors[0]?.idempotencyKey, op2.idempotencyKey);
+  assert.equal(firstFlush.processed, 1);
+  assert.equal(firstFlush.remaining, 2);
+  assert.deepEqual(firstFlush.errors, [{
+    idempotencyKey: op2.idempotencyKey,
+    message: 'Temporary network outage',
+  }]);
+  assert.deepEqual(queue.peekAll(), [op2, op3]);
   assert.deepEqual(seenKeys, [
     `ISSUE:${op1.idempotencyKey}`,
     `REDEEM:${op2.idempotencyKey}`,
-    `ISSUE:${op3.idempotencyKey}`,
   ]);
 
   const retriedKeys: string[] = [];
   const secondFlush = await queue.flush({
-    async issue() {
+    async issue(params) {
+      retriedKeys.push(`ISSUE:${params.idempotencyKey}`);
       return { ok: true };
     },
     async redeem(params) {
-      retriedKeys.push(params.idempotencyKey ?? '');
+      retriedKeys.push(`REDEEM:${params.idempotencyKey}`);
       return { ok: true };
     },
   });
 
-  assert.equal(secondFlush.processed, 1);
+  assert.equal(secondFlush.processed, 2);
   assert.equal(secondFlush.remaining, 0);
-  assert.deepEqual(retriedKeys, [op2.idempotencyKey]);
+  assert.deepEqual(retriedKeys, [
+    `REDEEM:${op2.idempotencyKey}`,
+    `ISSUE:${op3.idempotencyKey}`,
+  ]);
 });
