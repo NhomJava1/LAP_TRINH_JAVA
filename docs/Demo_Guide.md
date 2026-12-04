@@ -9,13 +9,13 @@ Database demo phải được cấu hình bằng `POSTGRES_DB` riêng. Không tr
 Trên Windows, cài Docker Desktop, Java 25/Maven và Node.js 22+, rồi chạy từ thư mục gốc:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\demo.ps1
+powershell -ExecutionPolicy Bypass -File .\test\demo.ps1
 ```
 
 Script kiểm tra cấu hình, khởi động/build PostgreSQL, Redis, Signer, Core, tạo database nếu chưa có và chạy frontend. Script tự cài dependency frontend khi thiếu; chế độ `-Verify` cũng cài SDK/MCP khi thiếu. Signer được cài bên trong Docker. Muốn dùng bản build hiện có:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\demo.ps1 -SkipBuild
+powershell -ExecutionPolicy Bypass -File .\test\demo.ps1 -SkipBuild
 ```
 
 - Portal: http://localhost:3000/login
@@ -26,7 +26,7 @@ powershell -ExecutionPolicy Bypass -File .\demo.ps1 -SkipBuild
 ## Dữ liệu mẫu và kiểm tra chức năng
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\demo.ps1 -SkipBuild -Verify
+powershell -ExecutionPolicy Bypass -File .\test\demo.ps1 -SkipBuild -Verify
 ```
 
 Mỗi lần chạy tạo doanh nghiệp và tài khoản mẫu mới, không xóa dữ liệu cũ. Kết quả:
@@ -67,7 +67,7 @@ Sau khi cấp 100 điểm, cấp thêm 120 điểm ở SILVER, cấp 15 điểm 
 ## Kiểm thử mã nguồn
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\verify.ps1
+powershell -ExecutionPolicy Bypass -File .\test\verify.ps1
 ```
 
 PostgreSQL/Redis integration tests chỉ chạy khi khai báo các biến `OCTAPOINT_TEST_POSTGRES_*` và `OCTAPOINT_TEST_REDIS_*` cho dịch vụ test riêng. Không dùng database nghiệp vụ để thay cho database test.

@@ -114,7 +114,7 @@ npm run demo
   $env:OCTAPOINT_TEST_REDIS_HOST = "localhost"
   $env:OCTAPOINT_TEST_REDIS_PORT = "6379"
   ```
-- Có thể chạy toàn bộ ma trận bên dưới bằng `./verify.ps1` từ thư mục gốc. Cần Java 25, Node.js 22, Docker đang chạy và dependencies của các module Node đã được cài.
+- Có thể chạy toàn bộ ma trận bên dưới bằng `./test/verify.ps1` từ thư mục gốc. Cần Java 25, Node.js 22, Docker đang chạy và dependencies của các module Node đã được cài.
 - **Backend (Unit + ArchUnit + Integration + Should/Could + NFR-03 Concurrency):**
   ```powershell
   cd backend
