@@ -1,5 +1,7 @@
 import * as crypto from 'node:crypto';
+import assert from 'node:assert/strict';
 import { OctaPointApiError, OctaPointClient } from '../src/index.js';
+import { waitForSettlement } from '../src/settlement.js';
 
 const BASE_URL = (process.env.OCTAPOINT_BASE_URL ?? 'http://localhost:8080').replace(/\/+$/, '');
 
@@ -62,10 +64,6 @@ async function jsonGet(path: string, token: string) {
   return data;
 }
 
-async function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 async function main() {
   let apiKey = process.env.API_KEY;
   let apiSecret = process.env.API_SECRET;
@@ -125,6 +123,7 @@ async function main() {
     idempotencyKey: idemIssue,
   });
   console.log(' -> Issue result:', issueRes);
+  assert.equal(issueRes.balance, 100);
 
   console.log('\n[Step 5a] Retrying same Idempotency-Key with fresh nonce...');
   const idemRetry = await client.issue({
@@ -134,6 +133,8 @@ async function main() {
     idempotencyKey: idemIssue,
   });
   console.log(' -> Idempotent response txId:', idemRetry.transactionId, 'balance:', idemRetry.balance);
+  assert.equal(idemRetry.transactionId, issueRes.transactionId);
+  assert.equal(idemRetry.balance, 100);
 
   console.log('\n[Step 5b] Testing Replay Attack (reusing exact signed headers / nonce)...');
   const balanceQuery = 'customerId=C1';
@@ -147,6 +148,9 @@ async function main() {
     headers: replayHeaders,
   });
   console.log(' -> First call status:', firstCall.status, '| Replay call status:', replayCall.status, replayCall.data?.error);
+  assert.equal(firstCall.status, 200);
+  assert.equal(replayCall.status, 401);
+  assert.equal(replayCall.data?.error, 'AUTH_NONCE_REUSED');
 
   console.log('\n[Step 5c] Testing tampered HMAC signature...');
   const badHeaders = {
@@ -158,6 +162,8 @@ async function main() {
     headers: badHeaders,
   });
   console.log(' -> Tampered signature status:', badSigCall.status, badSigCall.data?.error);
+  assert.equal(badSigCall.status, 401);
+  assert.equal(badSigCall.data?.error, 'AUTH_INVALID_SIGNATURE');
 
   console.log('\n[Step 6] Redeeming 30 points, then attempting 100 points...');
   const redeemOk = await client.redeem({
@@ -166,29 +172,20 @@ async function main() {
     pointsToRedeem: 30,
   });
   console.log(' -> Redeem 30 ok, remainingBalance:', redeemOk.remainingBalance);
+  assert.equal(redeemOk.remainingBalance, 70);
 
-  try {
+  await assert.rejects(async () => {
     await client.redeem({
       customerId: 'C1',
       orderId: 'RED-DEMO-100',
       pointsToRedeem: 100,
     });
-  } catch (err) {
-    if (err instanceof OctaPointApiError) {
-      console.log(' -> Redeem 100 rejected as expected:', err.status, err.errorCode);
-    } else {
-      throw err;
-    }
-  }
+  }, (err: unknown) => err instanceof OctaPointApiError && err.status === 422 && err.errorCode === 'INSUFFICIENT_BALANCE');
 
   console.log('\n[Step 7 & 8] Waiting for Outbox Settlement Worker (~10s) to check settlement & Sui digest...');
-  let history: any[] = [];
-  for (let attempt = 0; attempt < 8; attempt++) {
-    await sleep(2500);
-    history = await client.history('C1');
-    const allSettled = history.length > 0 && history.every((h) => h.settlementStatus === 'SETTLED');
-    if (allSettled) break;
-  }
+  const history = await waitForSettlement(() => client.history('C1'),
+    [issueRes.transactionId, redeemOk.transactionId]);
+  assert.equal((await client.balance('C1')).balance, 70);
   console.log(' -> C1 History:', JSON.stringify(history, null, 2));
 
   if (adminToken) {

@@ -63,7 +63,7 @@ public class AdminController {
         this.anchorService = anchorService;
         this.anomalyService = anomalyService;
         this.metrics = metrics;
-        this.settlementMode = settlementMode != null ? settlementMode.toUpperCase() : "MOCK";
+        this.settlementMode = settlementMode != null ? settlementMode.toUpperCase() : "LIVE";
     }
 
     @GetMapping("/api/admin/dashboard")

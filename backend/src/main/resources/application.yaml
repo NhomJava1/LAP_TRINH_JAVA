@@ -2,6 +2,8 @@ server:
   port: 8080
 
 spring:
+  profiles:
+    default: local
   application:
     name: octapoint-core
   
@@ -14,6 +16,8 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+      timeout: ${REDIS_TIMEOUT:2s}
 
   jpa:
     hibernate:
@@ -46,6 +50,8 @@ app:
     default-admin-password: ${DEFAULT_ADMIN_PASSWORD:admin123}
     nonce-store: ${NONCE_STORE:redis}
     rate-limit-capacity: ${RATE_LIMIT_CAPACITY:120}
+    login-rate-limit-capacity: ${LOGIN_RATE_LIMIT_CAPACITY:20}
+    rate-limit-store: ${RATE_LIMIT_STORE:redis}
   settlement:
     mode: ${SETTLEMENT_MODE:LIVE}
     worker-enabled: ${SETTLEMENT_WORKER_ENABLED:true}

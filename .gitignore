@@ -27,6 +27,7 @@ Desktop.ini
 *.keystore
 
 # Java / Maven
+.m2/
 target/
 build/
 out/
@@ -55,6 +56,12 @@ playwright-report/
 .claude/
 *.local
 private-note/
+.planning/
+.superpowers/
+.demo/
+frontend/.ui-*
+__pycache__/
+*.pyc
 
 # Node / Signer
 node_modules/

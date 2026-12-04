@@ -8,6 +8,8 @@ import com.octapoint.core.chain.ChainTransaction;
 import com.octapoint.core.ledger.LedgerEntry;
 import com.octapoint.core.ledger.LedgerEntryRepository;
 import com.octapoint.core.shared.HmacCodec;
+import com.octapoint.core.outbox.OutboxEvent;
+import com.octapoint.core.outbox.OutboxEventRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -19,12 +21,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 @Service
 public class AnchorService {
 
     private final LedgerEntryRepository ledgerEntryRepository;
+    private final OutboxEventRepository outboxEventRepository;
     private final LedgerAnchorRepository anchorRepository;
     private final ChainClient chainClient;
     private final AuditService auditService;
@@ -35,6 +40,7 @@ public class AnchorService {
 
     public AnchorService(
             LedgerEntryRepository ledgerEntryRepository,
+            OutboxEventRepository outboxEventRepository,
             LedgerAnchorRepository anchorRepository,
             ChainClient chainClient,
             AuditService auditService,
@@ -42,6 +48,7 @@ public class AnchorService {
             @Value("${app.walrus.poc-enabled:false}") boolean walrusPocEnabled,
             @Value("${app.walrus.publisher-url:https://publisher.walrus-testnet.walrus.space}") String walrusPublisherUrl) {
         this.ledgerEntryRepository = ledgerEntryRepository;
+        this.outboxEventRepository = outboxEventRepository;
         this.anchorRepository = anchorRepository;
         this.chainClient = chainClient;
         this.auditService = auditService;
@@ -52,7 +59,12 @@ public class AnchorService {
     }
 
     public LedgerAnchor anchorCurrentLedger(String actor) {
-        List<LedgerEntry> entries = ledgerEntryRepository.findAllByOrderByCreatedAtAsc();
+        Set<String> settledLedgerEntryIds = outboxEventRepository.findByStatus("SETTLED").stream()
+                .map(OutboxEvent::getAggregateId)
+                .collect(Collectors.toSet());
+        List<LedgerEntry> entries = ledgerEntryRepository.findAllByOrderByCreatedAtAsc().stream()
+                .filter(entry -> settledLedgerEntryIds.contains(entry.getId()))
+                .toList();
         StringBuilder canonical = new StringBuilder();
         for (LedgerEntry e : entries) {
             canonical.append(e.getId()).append('|')

@@ -10,9 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 public class SignerChainClient implements ChainClient {
 
@@ -22,9 +20,7 @@ public class SignerChainClient implements ChainClient {
     private final String serviceToken;
 
     public SignerChainClient(ObjectMapper objectMapper, String baseUrl, String serviceToken) {
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
+        this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         this.objectMapper = objectMapper;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.serviceToken = serviceToken;
@@ -32,114 +28,101 @@ public class SignerChainClient implements ChainClient {
 
     @Override
     public ChainAccount createAccount(CreateAccountRequest request) {
-        return new ChainAccount("sui_acc_" + request.ownerId(), BigInteger.ZERO);
-    }
-
-    @Override
-    public ChainTransaction mint(BalanceChangeRequest request) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("amount", request.amount().longValueExact());
-        body.put("accountId", request.accountId());
-        return postSignerTx("/internal/issue", body);
-    }
-
-    @Override
-    public ChainTransaction mintBatch(List<BigInteger> amounts) {
-        if (amounts == null || amounts.isEmpty()) {
-            throw new IllegalArgumentException("amounts must not be empty");
+        body.put("tenantId", request.tenantId());
+        body.put("customerId", request.customerId());
+        body.put("initialBalance", request.initialBalance().toString());
+        body.put("nextSequence", Long.toString(request.nextSequence()));
+        JsonNode response = postSigner("/internal/accounts", body);
+        String accountId = response.path("accountObjectId").asText();
+        if (accountId.isBlank()) {
+            throw new IllegalStateException("Signer account response is missing accountObjectId");
         }
-        List<Long> longAmounts = amounts.stream().map(BigInteger::longValueExact).toList();
-        return postSignerTx("/internal/batch-issue", Map.of("amounts", longAmounts));
+        return new ChainAccount(accountId, new BigInteger(response.path("balance").asText("0")));
     }
 
     @Override
-    public ChainTransaction redeem(BalanceChangeRequest request) {
+    public ChainTransaction settleIssue(ChainSettlementRequest request) {
+        return settle("issue", request);
+    }
+
+    @Override
+    public ChainTransaction settleRedeem(ChainSettlementRequest request) {
+        return settle("redeem", request);
+    }
+
+    private ChainTransaction settle(String action, ChainSettlementRequest request) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("amount", request.amount().longValueExact());
-        body.put("accountId", request.accountId());
-        return postSignerTx("/internal/redeem", body);
+        body.put("amount", request.amount().toString());
+        body.put("expectedSeq", Long.toString(request.expectedSequence()));
+        body.put("eventId", request.eventId());
+        JsonNode response = postSigner(
+                "/internal/accounts/" + request.accountId() + "/settle-" + action,
+                body);
+        return toChainTransaction(response);
     }
 
     @Override
     public BigInteger readTotalChainBalance() {
         try {
-            HttpRequest httpRequest = HttpRequest.newBuilder()
+            HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + "/internal/balance"))
-                    .timeout(Duration.ofSeconds(15))
+                    .timeout(Duration.ofSeconds(20))
                     .header("X-Service-Token", serviceToken)
                     .GET()
                     .build();
-            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException("Signer balance HTTP " + response.statusCode() + ": " + response.body());
             }
             JsonNode root = objectMapper.readTree(response.body());
-            JsonNode bal = root.path("onChainBalance");
-            if (bal.isNull() || bal.isMissingNode()) {
-                throw new IllegalStateException("Signer balance response missing onChainBalance");
+            JsonNode balance = root.path("onChainBalance");
+            if (balance.isMissingNode() || balance.isNull()) {
+                throw new IllegalStateException("Signer balance response is missing onChainBalance");
             }
-            return BigInteger.valueOf(bal.asLong());
+            return new BigInteger(balance.asText());
         } catch (IllegalStateException e) {
             throw e;
         } catch (Exception e) {
-            throw new IllegalStateException("Failed to read on-chain balance: " + e.getMessage(), e);
+            throw new IllegalStateException("Failed to read Sui account balances: " + e.getMessage(), e);
         }
     }
 
     @Override
     public ChainTransaction anchorLedgerHash(String sha256Hex, long entryCount) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("batchHash", sha256Hex);
-        body.put("entryCount", entryCount);
-        return postSignerTx("/internal/anchor", body);
+        return toChainTransaction(postSigner("/internal/anchor", Map.of(
+                "batchHash", sha256Hex,
+                "entryCount", entryCount)));
     }
 
-    @Override
-    public Optional<ChainAccount> getAccount(String accountId) {
-        try {
-            HttpRequest httpRequest = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl + "/health"))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("X-Service-Token", serviceToken)
-                    .GET()
-                    .build();
-            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 200 && response.statusCode() < 300) {
-                return Optional.of(new ChainAccount(accountId, BigInteger.ZERO));
-            }
-            return Optional.empty();
-        } catch (Exception e) {
-            return Optional.empty();
-        }
-    }
-
-    private ChainTransaction postSignerTx(String path, Map<String, Object> body) {
+    private JsonNode postSigner(String path, Map<String, Object> body) {
         try {
             String json = objectMapper.writeValueAsString(body);
-            HttpRequest httpRequest = HttpRequest.newBuilder()
+            HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + path))
-                    .timeout(Duration.ofSeconds(25))
+                    .timeout(Duration.ofSeconds(60))
                     .header("Content-Type", "application/json")
                     .header("X-Service-Token", serviceToken)
                     .POST(HttpRequest.BodyPublishers.ofString(json))
                     .build();
-
-            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("Signer HTTP " + response.statusCode() + ": " + response.body());
+                throw new IllegalStateException("Signer HTTP " + response.statusCode() + " on " + path + ": " + response.body());
             }
-
-            JsonNode root = objectMapper.readTree(response.body());
-            String digest = root.path("digest").asText();
-            if (digest == null || digest.isBlank()) {
-                throw new IllegalStateException("Signer response missing transaction digest");
-            }
-            long gasMist = root.path("gasMist").asLong(0L);
-            return new ChainTransaction(digest, Math.max(0L, gasMist));
+            return objectMapper.readTree(response.body());
         } catch (IllegalStateException e) {
             throw e;
         } catch (Exception e) {
             throw new IllegalStateException("Signer call failed on " + path + ": " + e.getMessage(), e);
         }
+    }
+
+    private ChainTransaction toChainTransaction(JsonNode response) {
+        String digest = response.path("digest").asText();
+        if (digest.isBlank()) {
+            throw new IllegalStateException("Signer transaction response is missing digest");
+        }
+        long gasMist = response.path("gasMist").asLong(0L);
+        return new ChainTransaction(digest, Math.max(0L, gasMist));
     }
 }

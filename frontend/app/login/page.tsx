@@ -55,10 +55,10 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-sm p-8">
+    <div className="flex min-h-screen items-center justify-center bg-[#f5f7f8] p-4">
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-md p-8">
         <div className="mb-6 text-center">
-          <Link href="/" className="text-sm font-semibold text-blue-600 hover:underline">
+            <Link href="/" className="text-sm font-semibold text-teal-700 hover:underline">
             ← Về trang chủ OctaPoint
           </Link>
           <h1 className="text-2xl font-bold text-slate-900 mt-2">Đăng nhập Portal</h1>
@@ -81,7 +81,7 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@company.com"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3 py-2 border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-600"
               required
             />
           </div>
@@ -92,14 +92,14 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-600"
               required
             />
           </div>
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-blue-600 text-white py-2.5 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-60 transition"
+            className="w-full bg-teal-700 text-white py-2.5 rounded font-medium hover:bg-teal-800 disabled:opacity-60 transition"
           >
             {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </button>
@@ -113,7 +113,7 @@ export default function LoginPage() {
 
         <p className="text-center text-sm text-slate-600 mt-5">
           Chưa có tài khoản Merchant?{' '}
-          <Link href="/register" className="text-blue-600 font-medium hover:underline">
+          <Link href="/register" className="text-teal-700 font-medium hover:underline">
             Đăng ký ngay
           </Link>
         </p>

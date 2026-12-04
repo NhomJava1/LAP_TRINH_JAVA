@@ -19,23 +19,27 @@ class MockChainClientTest {
     }
 
     @Test
-    void operationsTrackMockBalanceAndValidateInsufficientRedeem() {
-        ChainClient client = new MockChainClient();
-        ChainAccount account = client.createAccount(new CreateAccountRequest("owner-1"));
-        assertEquals("mock_acc_owner-1", account.accountId());
+    void operationsTrackMockBalanceAndValidateSequenceAndInsufficientRedeem() {
+        MockChainClient client = new MockChainClient();
+        ChainAccount account = client.createAccount(new CreateAccountRequest("tenant-1", "owner-1", BigInteger.ZERO, 0));
+        assertEquals("mock_acc_tenant-1:owner-1", account.accountId());
         assertEquals(BigInteger.ZERO, account.balance());
 
-        ChainTransaction mintTx = client.mint(new BalanceChangeRequest(account.accountId(), BigInteger.valueOf(100)));
+        ChainTransaction mintTx = client.settleIssue(new ChainSettlementRequest(
+                account.accountId(), BigInteger.valueOf(100), 0, "evt-1"));
         assertTrue(mintTx.digest().startsWith("mock_tx_"));
 
-        ChainTransaction redeemTx = client.redeem(new BalanceChangeRequest(account.accountId(), BigInteger.valueOf(30)));
+        ChainTransaction redeemTx = client.settleRedeem(new ChainSettlementRequest(
+                account.accountId(), BigInteger.valueOf(30), 1, "evt-2"));
         assertTrue(redeemTx.digest().startsWith("mock_tx_"));
 
         ChainAccount updated = client.getAccount(account.accountId()).orElseThrow();
         assertEquals(BigInteger.valueOf(70), updated.balance());
 
-        assertThrows(IllegalStateException.class,
-                () -> client.redeem(new BalanceChangeRequest(account.accountId(), BigInteger.valueOf(100))));
+        assertThrows(IllegalStateException.class, () -> client.settleRedeem(new ChainSettlementRequest(
+                account.accountId(), BigInteger.valueOf(100), 2, "evt-3")));
+        assertThrows(IllegalStateException.class, () -> client.settleIssue(new ChainSettlementRequest(
+                account.accountId(), BigInteger.ONE, 0, "evt-replay")));
         assertFalse(client.getAccount("non-existent").isPresent());
     }
 }
