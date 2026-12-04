@@ -1,7 +1,6 @@
 package com.octapoint.core;
 
 import com.octapoint.core.ledger.LedgerService;
-import com.octapoint.core.model.CreditBalance;
 import com.octapoint.core.security.PortalPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
@@ -10,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
@@ -23,7 +23,7 @@ public class CreditController {
     }
 
     @GetMapping("/balance")
-    public ResponseEntity<CreditBalance> getBalance(
+    public ResponseEntity<Map<String, Object>> getBalance(
             @RequestParam String customerId,
             @RequestParam(required = false) String tenantId,
             HttpServletRequest request) {
@@ -31,17 +31,17 @@ public class CreditController {
         String effectiveTenantId = (principal != null && principal.tenantId() != null)
                 ? principal.tenantId()
                 : null;
-        CreditBalance dto = new CreditBalance();
-        dto.setCustomerId(customerId);
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("customerId", customerId);
         if (effectiveTenantId != null && !effectiveTenantId.isBlank()) {
             Map<String, Object> real = ledgerService.getBalance(effectiveTenantId.trim(), customerId);
             Number bal = (Number) real.get("balance");
-            dto.setBalance(bal != null ? bal.intValue() : 0);
+            dto.put("balance", bal != null ? bal.intValue() : 0);
             String st = String.valueOf(real.get("settlementStatus"));
-            dto.setSettlementStatus(CreditBalance.SettlementStatusEnum.fromValue(st));
+            dto.put("settlementStatus", st);
         } else {
-            dto.setBalance(0);
-            dto.setSettlementStatus(CreditBalance.SettlementStatusEnum.SETTLED);
+            dto.put("balance", 0);
+            dto.put("settlementStatus", "SETTLED");
         }
         return ResponseEntity.ok(dto);
     }

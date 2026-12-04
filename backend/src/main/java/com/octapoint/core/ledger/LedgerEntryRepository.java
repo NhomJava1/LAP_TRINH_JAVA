@@ -22,6 +22,9 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, String
 
     long countByTenantIdAndCreatedAtAfter(String tenantId, Instant since);
 
+    long countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            String tenantId, Instant start, Instant end);
+
     @Query("""
             SELECT COALESCE(SUM(CASE WHEN e.type = 'ISSUE' THEN e.amount ELSE 0 END), 0) AS totalIssuedPoints,
                    COALESCE(SUM(CASE WHEN e.type = 'REDEEM' THEN e.amount ELSE 0 END), 0) AS totalRedeemedPoints

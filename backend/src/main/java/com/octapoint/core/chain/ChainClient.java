@@ -10,7 +10,7 @@ public interface ChainClient {
 
     ChainTransaction settleRedeem(ChainSettlementRequest request);
 
-    java.math.BigInteger readTotalChainBalance();
+    BigInteger readTotalChainBalance();
 
     ChainTransaction anchorLedgerHash(String sha256Hex, long entryCount);
 

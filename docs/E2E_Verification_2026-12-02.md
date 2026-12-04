@@ -1,5 +1,7 @@
 # Live E2E verification — 2026-12-02
 
+> Historical record. Current setup uses only root `.env` and `demo.ps1`; the separate environment file referenced in this dated run has been retired. See [Demo Guide](Demo_Guide.md).
+
 Verified on Sui testnet and dedicated PostgreSQL `octapoint_e2e_20261202`. Legacy database preserved. Use ignored `.env.e2e`: `docker compose --env-file .env.e2e up -d postgres redis signer core`. Frontend: `npm --prefix frontend run start` after build; API defaults to localhost:8080.
 
 ## Results

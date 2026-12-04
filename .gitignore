@@ -56,6 +56,12 @@ playwright-report/
 .claude/
 *.local
 private-note/
+.planning/
+.superpowers/
+.demo/
+frontend/.ui-*
+__pycache__/
+*.pyc
 
 # Node / Signer
 node_modules/

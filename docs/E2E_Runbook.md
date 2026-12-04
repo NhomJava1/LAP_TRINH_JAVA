@@ -1,5 +1,7 @@
 # Live E2E acceptance
 
+For the current repeatable local demo, use root `.env` and `demo.ps1`; see [Demo Guide](Demo_Guide.md). Keep test databases separate from business databases. The dated database below is a historical verification environment.
+
 Use a dedicated PostgreSQL database; preserve legacy databases and volumes. The verified database for the December 2 run is `octapoint_e2e_20261202`, with Flyway V1–V7 applied successfully.
 
 ## Configuration

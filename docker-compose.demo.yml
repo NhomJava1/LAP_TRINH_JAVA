@@ -1,0 +1,5 @@
+# Explicitly local demo only; production keeps local webhook targets blocked.
+services:
+  core:
+    environment:
+      SPRING_APPLICATION_JSON: '{"app":{"security":{"webhook":{"allow-local-targets":true}}}}'

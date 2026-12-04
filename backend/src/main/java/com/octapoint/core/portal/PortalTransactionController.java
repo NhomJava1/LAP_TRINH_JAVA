@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 @RestController
+@RequestMapping("/api/portal/transactions")
 public class PortalTransactionController {
 
     private final LedgerService ledgerService;
@@ -29,7 +31,7 @@ public class PortalTransactionController {
         this.auditService = auditService;
     }
 
-    @PostMapping("/api/portal/transactions/issue")
+    @PostMapping("/issue")
     public ResponseEntity<Map<String, Object>> issue(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody IssueRequest body,
@@ -45,7 +47,7 @@ public class PortalTransactionController {
         return ResponseEntity.ok(result);
     }
 
-    @PostMapping("/api/portal/transactions/redeem")
+    @PostMapping("/redeem")
     public ResponseEntity<Map<String, Object>> redeem(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody RedeemRequest body,

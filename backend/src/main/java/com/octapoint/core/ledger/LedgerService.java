@@ -490,6 +490,11 @@ public class LedgerService {
         return ledgerEntryRepository.count();
     }
 
+    public long countTransactionsInPeriod(String tenantId, Instant start, Instant end) {
+        return ledgerEntryRepository.countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+                tenantId, start, end);
+    }
+
     public long countRecentTenantTransactions(String tenantId, Instant since) {
         return ledgerEntryRepository.countByTenantIdAndCreatedAtAfter(tenantId, since);
     }
