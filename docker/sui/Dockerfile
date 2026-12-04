@@ -21,6 +21,7 @@ RUN set -eux; \
     esac; \
     curl -fsSL "https://github.com/MystenLabs/suiup/releases/download/${SUIUP_VERSION}/suiup-Linux-musl-${SUIUP_ARCH}.tar.gz" -o /tmp/suiup.tar.gz; \
     tar -xzf /tmp/suiup.tar.gz -C /tmp; \
+    mkdir -p /root/.local/bin; \
     install -m 0755 /tmp/suiup /root/.local/bin/suiup; \
     rm -f /tmp/suiup /tmp/suiup.tar.gz; \
     suiup install sui@testnet
