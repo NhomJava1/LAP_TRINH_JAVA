@@ -335,3 +335,9 @@ Họp nhóm thống nhất ngày 06/11/2026, phê duyệt và ban hành ngày 10
 - **Lý do:** Khi xảy ra lỗi settlement, cơ chế head-of-line blocking sẽ chặn các sự kiện tiếp theo của cùng khách hàng. Admin cần công cụ retry thủ công trên giao diện/API để giải phóng tắc nghẽn sau khi đã đối soát hoặc xử lý nguyên nhân lỗi.
 - **Thứ tự hạ ưu tiên khi trễ:** Áp dụng nghiêm ngặt theo bảng tại mục 7: Cắt toàn bộ Could -> Cắt Should (FR-19, FR-27, FR-29, FR-28) -> Chuyển cấu hình rule sang API -> Thu gọn Admin Portal.
 
+
+---
+
+## 9. Bổ sung Hoàn thiện Sau MVP (2026-12-05)
+
+Tất cả các mục Should/Could và các mục từng phân loại Won't trong MVP ở trên (`FR-16` Google OIDC/Enoki zkLogin, `FR-21` Encrypted Audit Evidence + Walrus, `BE-04` Infra & Enoki Treasury Monitoring, `BE-05` Stripe Admin Revenue, `BE-06` Server Pagination & CSV/JSON Export, `BE-07` Dynamic Modules & RBAC Matrix + Move v3 `TenantPolicy`, `BE-08` Pre-commit Fraud Hold Review & Rule Versioning, `BE-09` Offline Balance Snapshots & Batch Sync, mTLS tùy chọn trên Signer, và PTB batch settlement lên tới 50 ops) đã được triển khai hoàn chỉnh trên codebase hiện tại. Riêng `ClickHouse` không được thêm do giữ nguyên tech stack PostgreSQL + Redis theo thỏa thuận dự án.

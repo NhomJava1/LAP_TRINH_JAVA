@@ -80,3 +80,14 @@ Tài liệu hướng dẫn thao tác trên giao diện web Next.js (`http://loca
 1. **Merchant tạo API Key bị báo lỗi `403 TENANT_NOT_APPROVED`**: Cần đăng nhập Admin (`/admin/tenants`) và chuyển trạng thái doanh nghiệp sang `APPROVED`.
 2. **Outbox chuyển sang `PAUSED_GAS_QUOTA`**: Admin cần tăng `Gas Quota (MIST)` cho tenant tại `/admin/tenants`.
 3. **API trả `401 AUTH_NONCE_REUSED` hoặc `AUTH_TIMESTAMP_EXPIRED`**: Kiểm tra đồng bộ NTP trên máy POS và đảm bảo mỗi lần gửi đều sinh `X-OP-Nonce` UUID v4 mới.
+
+---
+
+## 5. Tính năng Mở rộng Mới trên Portal & Admin
+
+- **`/merchant/audit`**: Đóng gói bằng chứng kiểm toán theo khoảng thời gian, tải bản giải mã JSON và chạy xác minh mật mã (`SHA-256` + `Sui txDigest` + `Walrus`).
+- **`/merchant/offline`**: Cấp signed balance snapshot (`offlineSpendCap`, `TTL`) cho thiết bị POS/Arcade, gửi đồng bộ lô ngoại tuyến và xem các xung đột `ONLINE_OFFLINE_BALANCE_CONFLICT`.
+- **`/merchant/rule-config` (Mở rộng)**: Cấu hình ngưỡng hold chống gian lận (`highSingleIssueThreshold`, `highFrequencyLimitPerMin`, `autoHoldEnabled`), xem lịch sử phiên bản Rule (`ruleVersion`), và gửi yêu cầu bật Module Động.
+- **`/merchant/history` & `/merchant/settings` (Mở rộng)**: Lọc & phân trang giao dịch phía server (`/page`), xuất CSV/JSON, thu hồi tài khoản `STAFF` và quản lý liên kết Google OIDC / Enoki zkLogin.
+- **`/admin/monitoring`, `/admin/billing`, `/admin/modules`**: Giám sát TPS/p95 và ngân sách gas Enoki; theo dõi doanh thu thực thu Stripe theo từng tenant; triển khai module động (`ONCHAIN_POLICY`) và cấu hình ma trận RBAC.
+- **`/admin/anomalies` & `/admin/reconciliation` (Mở rộng)**: Xử lý giao dịch bị giữ (`RELEASE`/`REJECT`/`DISMISS`) với optimistic locking (`expectedVersion`) và chạy đối soát theo từng tenant kèm bảng chi tiết chênh lệch tài khoản (`accountDiffs`).

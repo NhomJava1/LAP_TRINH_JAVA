@@ -212,6 +212,45 @@ AuditService ..> AuditLog
 LedgerEntry ..> EntryType
 OutboxEvent ..> SettlementStatus
 OutboxEvent ..> SettlementMode
+package "com.octapoint.core.governance" {
+  class TenantModule
+  class TenantRolePermission
+  class GovernanceService
+  class GovernanceController
+}
+
+package "com.octapoint.core.evidence" {
+  class AuditEvidenceBundle
+  interface SealEncryptionProvider
+  interface WalrusStorageClient
+  class AuditEvidenceService
+  class AuditEvidenceController
+}
+
+package "com.octapoint.core.offline" {
+  class OfflineBalanceSnapshot
+  class OfflineSyncBatch
+  class OfflineSyncResult
+  class OfflineSyncService
+  class OfflineSyncController
+}
+
+package "com.octapoint.core.oidc" {
+  class UserIdentityLink
+  class OidcZkLoginService
+  class OidcAuthController
+}
+
+package "com.octapoint.core.monitoring" {
+  class RequestMetricsFilter
+  class MonitoringService
+}
+
+package "com.octapoint.core.billing" {
+  class StripeBillingService
+  class AdminBillingService
+}
+
 AppUser ..> UserRole
 ApiKey ..> KeyStatus
 Tenant ..> TenantStatus
