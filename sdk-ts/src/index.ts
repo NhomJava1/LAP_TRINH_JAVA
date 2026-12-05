@@ -10,5 +10,23 @@ export {
   verifyWebhookSignature,
 } from './hmac.js';
 export type { SignedHeaders, SignRequestInput, VerifyWebhookSignatureInput } from './hmac.js';
-export { OfflineCreditQueue } from './offlineQueue.js';
-export type { FlushResult, QueuedOperation } from './offlineQueue.js';
+export { DurableOfflineCreditQueue, EncryptedFileOfflineQueueStorage, OfflineCreditQueue } from './offlineQueue.js';
+export type { FlushResult, OfflineQueueStorage, QueuedOperation } from './offlineQueue.js';
+export {
+  OctaPointWebhookListener,
+  createWebhookHandler,
+  type RawWebhookOutcome,
+  type WebhookEventPayload,
+  type WebhookHandlerResult,
+  type WebhookListenerOptions,
+} from './webhookListener.js';
+export {
+  OfflineAuthorizationError,
+  OfflinePosManager,
+  type OfflineAuthorizationCode,
+  type OfflineBalanceCheck,
+  type OfflineBalanceSnapshot,
+  type OfflineSyncBatchResponse,
+  type OfflineSyncBatchResultItem,
+  type OfflineSyncClientPort,
+} from './offlineQueue.js';

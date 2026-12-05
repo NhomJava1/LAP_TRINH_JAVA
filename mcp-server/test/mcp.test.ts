@@ -34,9 +34,21 @@ function createStubSdk(calls: Array<{ op: string; args: unknown }>): OctaPointSd
       calls.push({ op: 'summary', args: null });
       return { circulatingPoints: 250, totalCustomers: 1 };
     },
+    async campaigns() {
+      calls.push({ op: 'campaigns', args: null });
+      return [{ id: 'cmp_1', name: 'Summer', status: 'ACTIVE', remainingBudgetPoints: 900 }];
+    },
     async issue(params) {
       calls.push({ op: 'issue', args: params });
       return { transactionId: 'tx_bonus_1', pointsIssued: 50 };
+    },
+    async createCampaign(params) {
+      calls.push({ op: 'createCampaign', args: params });
+      return { id: 'cmp_mcp_1', name: params.name, status: 'DRAFT' };
+    },
+    async transitionCampaign(campaignId, status) {
+      calls.push({ op: 'transitionCampaign', args: { campaignId, status } });
+      return { id: campaignId, status };
     },
   };
 }
@@ -72,7 +84,7 @@ function confirmGrant(client: Client, confirmationToken: string, humanApproved =
   });
 }
 
-test('default MCP server exposes strictly the 4 read-only tools (FR-17)', async () => {
+test('default MCP server exposes strictly the 5 read-only tools (FR-17)', async () => {
   const calls: Array<{ op: string; args: unknown }> = [];
   const server = createOctaPointMcpServer(createStubSdk(calls));
   const client = new Client({ name: 'test-client', version: '1.0.0' });
@@ -87,6 +99,7 @@ test('default MCP server exposes strictly the 4 read-only tools (FR-17)', async 
     'get_tenant_rules',
     'get_tenant_summary',
     'list_customer_transactions',
+    'list_loyalty_campaigns',
   ]);
 
   const balResult = await client.callTool({
@@ -97,8 +110,98 @@ test('default MCP server exposes strictly the 4 read-only tools (FR-17)', async 
   assert.match(text, /"balance": 250/);
   assert.equal(calls[0]?.op, 'balance');
 
+  const campaignResult = await client.callTool({ name: 'list_loyalty_campaigns', arguments: {} });
+  assert.match(firstTextContent(campaignResult), /"status": "ACTIVE"/);
+  assert.equal(calls[1]?.op, 'campaigns');
+
   await client.close();
   await server.close();
+});
+
+test('MCP prompts provide bounded customer insights and a human-reviewed campaign draft', async (t) => {
+  const calls: Array<{ op: string; args: unknown }> = [];
+  const server = createOctaPointMcpServer(createStubSdk(calls));
+  const client = new Client({ name: 'test-prompts-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  const [toolsList, promptsList] = await Promise.all([client.listTools(), client.listPrompts()]);
+  assert.equal(toolsList.tools.length, 5, 'prompts must not add or enable tools');
+  assert.deepEqual(promptsList.prompts.map((prompt) => prompt.name).sort(), [
+    'campaign_proposal_review',
+    'loyalty_customer_insights',
+  ]);
+
+  const customerPrompt = promptsList.prompts.find((prompt) => prompt.name === 'loyalty_customer_insights');
+  assert.deepEqual(customerPrompt?.arguments?.map((argument) => argument.name), ['customerId']);
+  assert.equal(customerPrompt?.arguments?.[0]?.required, true);
+  const customerResult = await client.getPrompt({
+    name: 'loyalty_customer_insights',
+    arguments: { customerId: 'C-123' },
+  });
+  const customerText = customerResult.messages.map((message) => message.content.type === 'text' ? message.content.text : '').join('\n');
+  assert.match(customerText, /get_customer_balance/);
+  assert.match(customerText, /list_customer_transactions/);
+  assert.match(customerText, /customerId/i);
+  assert.match(customerText, /evidence|observed/i);
+  assert.equal(calls.length, 0, 'rendering a prompt must not execute an SDK operation');
+
+  const campaignPrompt = promptsList.prompts.find((prompt) => prompt.name === 'campaign_proposal_review');
+  assert.deepEqual(campaignPrompt?.arguments?.map(({ name, required }) => ({ name, required })), [
+    { name: 'campaignGoal', required: true },
+    { name: 'audienceDescription', required: true },
+    { name: 'maxBudgetVnd', required: false },
+    { name: 'customerIdsCsv', required: false },
+  ]);
+  assert.match(campaignPrompt?.arguments?.[2]?.description ?? '', /positive maximum budget in VND/i);
+  assert.match(campaignPrompt?.arguments?.[3]?.description ?? '', /up to 20 customer IDs/i);
+  const campaignResult = await client.getPrompt({
+    name: 'campaign_proposal_review',
+    arguments: {
+      campaignGoal: 'Encourage a second purchase',
+      audienceDescription: 'Customers who have not purchased recently',
+      maxBudgetVnd: '1000000',
+      customerIdsCsv: 'C-123,C-456',
+    },
+  });
+  const campaignText = campaignResult.messages.map((message) => message.content.type === 'text' ? message.content.text : '').join('\n');
+  assert.match(campaignText, /get_tenant_summary/);
+  assert.match(campaignText, /get_tenant_rules/);
+  assert.match(campaignText, /list_loyalty_campaigns/);
+  assert.match(campaignText, /get_customer_balance/);
+  assert.match(campaignText, /prepare_bonus_grant/);
+  assert.match(campaignText, /confirm_bonus_grant/);
+  assert.match(campaignText, /human.*approv/i);
+  assert.match(campaignText, /draft/i);
+  assert.match(campaignText, /active|persist/i);
+  assert.equal(calls.length, 0, 'rendering a campaign prompt must not write or read tenant data');
+});
+
+test('campaign prompt rejects customer lists larger than its review bound', async (t) => {
+  const server = createOctaPointMcpServer(createStubSdk([]));
+  const client = new Client({ name: 'test-campaign-bound-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  await assert.rejects(
+    client.getPrompt({
+      name: 'campaign_proposal_review',
+      arguments: {
+        campaignGoal: 'Encourage a second purchase',
+        audienceDescription: 'Customers who have not purchased recently',
+        customerIdsCsv: Array.from({ length: 21 }, (_, index) => `C-${index + 1}`).join(','),
+      },
+    }),
+    /at most 20 customer IDs/i,
+  );
 });
 
 test('write-enabled MCP server enforces 2-step human confirmation before calling issue (FR-32)', async () => {
@@ -110,7 +213,7 @@ test('write-enabled MCP server enforces 2-step human confirmation before calling
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
   const toolsList = await client.listTools();
-  assert.equal(toolsList.tools.length, 6);
+  assert.equal(toolsList.tools.length, 11);
 
   const prep = await client.callTool({
     name: 'prepare_bonus_grant',
@@ -305,4 +408,73 @@ test('proposal capacity recovers by pruning expired unsubmitted grants while ret
   assert.equal(JSON.parse(firstTextContent(retried)).status, 'EXECUTED');
   assert.equal(attempts.length, 2);
   assert.deepEqual(attempts[1], attempts[0]);
+});
+
+test('loyalty campaign creation and transition tools require human confirmation and block replays', async (t) => {
+  const calls: Array<{ op: string; args: unknown }> = [];
+  const client = await connectWriteClient(t, createStubSdk(calls));
+
+  const prepCampaign = await client.callTool({
+    name: 'prepare_loyalty_campaign',
+    arguments: {
+      name: 'Flash Weekend Multiplier',
+      startsAt: '2026-12-10T00:00:00Z',
+      endsAt: '2026-12-12T00:00:00Z',
+      totalBudgetPoints: 2000,
+      multiplier: 2,
+    },
+  });
+  const prepJson = JSON.parse(firstTextContent(prepCampaign));
+  assert.equal(prepJson.status, 'AWAITING_HUMAN_CONFIRMATION');
+  assert.equal(calls.length, 0);
+
+  const confirmCampaign = await client.callTool({
+    name: 'confirm_loyalty_campaign',
+    arguments: { confirmationToken: prepJson.confirmationToken, humanApproved: true },
+  });
+  const confJson = JSON.parse(firstTextContent(confirmCampaign));
+  assert.equal(confJson.status, 'EXECUTED');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.op, 'createCampaign');
+
+  const replayCampaign = await client.callTool({
+    name: 'confirm_loyalty_campaign',
+    arguments: { confirmationToken: prepJson.confirmationToken, humanApproved: true },
+  });
+  assert.equal(replayCampaign.isError, true);
+
+  const prepTransition = await client.callTool({
+    name: 'prepare_campaign_transition',
+    arguments: {
+      campaignId: 'cmp_mcp_1',
+      status: 'SCHEDULED',
+      reason: 'Merchant owner approved scheduling',
+    },
+  });
+  const prepTransJson = JSON.parse(firstTextContent(prepTransition));
+  assert.equal(prepTransJson.status, 'AWAITING_HUMAN_CONFIRMATION');
+
+  const cancelled = await client.callTool({
+    name: 'confirm_campaign_transition',
+    arguments: { confirmationToken: prepTransJson.confirmationToken, humanApproved: false },
+  });
+  assert.equal(JSON.parse(firstTextContent(cancelled)).status, 'CANCELLED');
+  assert.equal(calls.length, 1);
+
+  const prepTransition2 = await client.callTool({
+    name: 'prepare_campaign_transition',
+    arguments: {
+      campaignId: 'cmp_mcp_1',
+      status: 'ACTIVE',
+      reason: 'Activate campaign now',
+    },
+  });
+  const token2 = JSON.parse(firstTextContent(prepTransition2)).confirmationToken as string;
+  const execTransition = await client.callTool({
+    name: 'confirm_campaign_transition',
+    arguments: { confirmationToken: token2, humanApproved: true },
+  });
+  assert.equal(JSON.parse(firstTextContent(execTransition)).status, 'EXECUTED');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1]?.op, 'transitionCampaign');
 });

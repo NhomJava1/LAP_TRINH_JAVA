@@ -75,6 +75,49 @@ export class OctaPointClient {
     return this.request('GET', '/api/merchant/v1/credits/summary');
   }
 
+  async campaigns() {
+    return this.request('GET', '/api/merchant/v1/credits/campaigns');
+  }
+
+  async createCampaign(params: {
+    name: string;
+    startsAt: string;
+    endsAt: string;
+    totalBudgetPoints: number;
+    perCustomerCapPoints?: number;
+    perTransactionCapPoints?: number;
+    multiplier?: number;
+    audienceCustomerIds?: string[];
+  }) {
+    return this.request('POST', '/api/merchant/v1/credits/campaigns', undefined, JSON.stringify(params));
+  }
+
+  async transitionCampaign(campaignId: string, status: 'SCHEDULED' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED') {
+    return this.request(
+      'POST',
+      `/api/merchant/v1/credits/campaigns/${encodeURIComponent(campaignId)}/transition`,
+      undefined,
+      JSON.stringify({ status }),
+    );
+  }
+
+  async requestOfflineSnapshot(params: {
+    customerId: string;
+    deviceId: string;
+    offlineSpendCap?: number;
+    ttlSeconds?: number;
+  }) {
+    return this.request('POST', '/api/merchant/v1/offline/snapshots', undefined, JSON.stringify(params));
+  }
+
+  async syncOfflineBatch(params: {
+    deviceId: string;
+    snapshotId: string;
+    operations: Array<Record<string, unknown>>;
+  }) {
+    return this.request('POST', '/api/merchant/v1/offline/sync', undefined, JSON.stringify(params));
+  }
+
   buildSignedHeaders(
     method: string,
     path: string,
