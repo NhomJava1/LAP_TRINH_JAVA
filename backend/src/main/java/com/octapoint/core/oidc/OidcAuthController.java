@@ -47,6 +47,16 @@ public class OidcAuthController {
                 authenticatedUserId));
     }
 
+    @PostMapping("/api/portal/auth/oidc/complete-onboarding")
+    public ResponseEntity<Map<String, Object>> completeOnboarding(
+            @RequestBody OidcOnboardingCompleteRequest body) {
+        return ResponseEntity.ok(oidcService.completeOnboarding(
+                body != null ? body.onboardingToken() : null,
+                body != null ? body.businessName() : null,
+                body != null ? body.ownerName() : null,
+                body != null ? body.phone() : null));
+    }
+
     @GetMapping("/api/portal/identities")
     public ResponseEntity<List<Map<String, Object>>> listIdentities(HttpServletRequest request) {
         PortalPrincipal principal = requirePortalPrincipal(request);
@@ -96,6 +106,12 @@ public class OidcAuthController {
     public record OidcStartRequest(String redirectUri) {}
 
     public record OidcCallbackRequest(String code, String state, String businessName) {}
+
+    public record OidcOnboardingCompleteRequest(
+            String onboardingToken,
+            String businessName,
+            String ownerName,
+            String phone) {}
 
     public record SponsorRequest(String transactionBlockKindBytes, String sender) {}
 }
