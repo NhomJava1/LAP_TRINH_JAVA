@@ -52,38 +52,37 @@ AI Agent ── MCP Server ── TypeScript SDK + HMAC ──────┤
 
 ## Tính năng chính
 
-Các mục dưới đây mô tả chức năng có trong source. Phạm vi đầy đủ của đề tài và phần còn thiếu được đối chiếu tại [báo cáo đánh giá](docs/Original_Proposal_Audit_2026-12-04.md); kết quả kiểm chứng có ngày được ghi riêng trong các báo cáo liên quan.
+Các mục dưới đây mô tả chức năng đã triển khai đầy đủ trong source và đối chiếu kết quả kiểm chứng tại [Full Proposal Verification — 05/12/2026](docs/Full_Proposal_Verification_2026-12-05.md).
 
 ### Merchant và quản lý điểm
 
-- Đăng ký doanh nghiệp, phê duyệt tenant và đăng nhập portal bằng JWT.
-- Vai trò Admin, Merchant Owner và Staff; Staff chỉ có quyền xem dữ liệu nghiệp vụ.
+- Đăng ký doanh nghiệp, phê duyệt tenant và đăng nhập portal bằng JWT hoặc **Google OIDC + Enoki zkLogin** (hỗ trợ đăng nhập và đăng ký doanh nghiệp mới qua `businessName` ngay trên màn hình đăng nhập).
+- Vai trò Admin, Merchant Owner và Staff; hỗ trợ **ma trận phân quyền RBAC** theo từng tenant và **triển khai module động** (`ONCHAIN_POLICY`, v.v.).
 - Tạo, xoay vòng và thu hồi API key; phân quyền theo scope.
-- Cấp điểm từ giá trị hóa đơn, đổi điểm, tra cứu số dư và lịch sử giao dịch.
-- Cấu hình tỷ lệ tích/đổi điểm, ngưỡng hạng Silver/Gold và hệ số nhân theo hạng.
+- Cấp điểm từ giá trị hóa đơn, đổi điểm, tra cứu số dư và lịch sử giao dịch (hỗ trợ phân trang, lọc và export CSV/JSON).
+- Cấu hình tỷ lệ tích/đổi điểm, rule versioning, ngưỡng hạng Silver/Gold, hệ số nhân theo hạng, chiến dịch khuyến mãi và **hết hạn điểm FIFO (`EXPIRE`)**.
 
 ### Blockchain và settlement
 
-- Move `CreditAccount` lưu số dư và sequence theo khách hàng; thao tác settlement yêu cầu `AdminCap`.
-- Outbox xử lý thứ tự theo khách hàng, retry và trạng thái `PENDING`, `SETTLED`, `FAILED`, `PAUSED_GAS_QUOTA`.
-- Signer sử dụng Sui gRPC để gửi giao dịch; lưu digest phục vụ tra cứu trên Sui Testnet.
-- Admin quản lý gas quota, thử lại settlement, chạy đối soát và neo hash ledger lên Sui.
+- Move v3 `CreditAccount` và `TenantPolicy` (`TenantCap`, `settle_issue_with_policy`, `settle_redeem_with_policy`, `settle_expire_with_policy`) thực thi on-chain trên Sui; `signer` tự động phát hiện capability và fallback về package v2 khi cần.
+- Outbox hỗ trợ multi-worker DB lease, gộp **PTB batching** (tối đa 50 ops/tx), retry và trạng thái `PENDING`, `SETTLED`, `FAILED`, `PAUSED_GAS_QUOTA`.
+- Signer hỗ trợ **Enoki Gas Sponsorship** (fallback Local Sponsor), mutual TLS (`SIGNER_MTLS_ENABLED`), Sui gRPC, kiểm tra số dư treasury và đối soát theo từng tài khoản (`accountDiffs`).
+- Admin quản lý gas quota, retry settlement, chạy đối soát scoped DB ↔ Sui, và neo hash ledger lên Sui + Walrus.
 
-### SDK, AI Agent và cập nhật dữ liệu
+### SDK, AI Agent và POS Offline-First
 
-- TypeScript SDK và Java SDK ký request HMAC cho hệ thống merchant.
-- TypeScript SDK có hàng đợi FIFO trong bộ nhớ và helper xác minh chữ ký webhook.
-- MCP Server cung cấp bốn công cụ đọc; chế độ ghi có luồng chuẩn bị/xác nhận cấp thưởng.
-- Webhook có chữ ký HMAC; portal nhận cập nhật settlement qua SSE.
+- TypeScript SDK và Java SDK ký request HMAC-SHA256, quản lý chiến dịch (`campaigns()`) và xác minh chữ ký webhook (`OctaPointWebhookListener` / `verifyWebhookSignature`).
+- TypeScript SDK (`OfflinePosManager`) và backend `/api/portal/offline/*` hỗ trợ **POS Offline-First**: cấp Signed Balance Snapshot, đồng bộ batch ngoại tuyến và phát hiện/giải quyết xung đột số dư.
+- MCP Server cung cấp công cụ đọc + công cụ ghi chiến dịch với luồng xác nhận 2 bước (prepare/confirm) cho AI Agent.
+- Webhook có chữ ký HMAC; portal nhận cập nhật settlement thời gian thực qua SSE.
 
-### Analytics, bảo mật và giới hạn hiện tại
+### Analytics, Billing, Audit & Bảo mật
 
-- Dashboard tenant, thống kê tích/đổi điểm, hạng khách hàng, cảnh báo theo ngưỡng và audit logs.
-- HMAC-SHA256, chống replay qua Redis, rate limit, idempotency và mã hóa API secret bằng AES-GCM.
-- Subscription có gói cước và hóa đơn dự tính `SIMULATED`; chưa thu tiền qua Stripe.
-- Walrus mới có adapter PoC cho metadata hash; chưa có bộ chứng cứ audit mã hóa hoàn chỉnh bằng Seal.
-- Chưa tích hợp Enoki/zkLogin; Signer hiện ký và trả gas thay người dùng.
-- Ngày hết hạn điểm được lưu nhưng chưa có xử lý trừ điểm hết hạn đầy đủ. Offline queue chưa lưu bền vững qua restart.
+- Dashboard tenant/admin, thống kê tích/đổi/hết hạn điểm, hạng khách hàng, **Pre-commit Fraud Hold + Fraud Review** (optimistic locking `RELEASE`/`REJECT`/`DISMISS`), và export audit logs CSV/JSON.
+- **Admin Infrastructure & Enoki Monitoring**: giám sát API Gateway TPS, độ trễ `p50`/`p95`/`p99`, tỷ lệ 5xx, hàng đợi Outbox và số dư Enoki/Sui Treasury.
+- **Stripe Subscription & Billing**: checkout gói `STARTER`/`GROWTH`/`ENTERPRISE`, webhook Stripe (`stripe-cli` tích hợp sẵn trong Docker Compose), quản lý hóa đơn và dashboard doanh thu Stripe trên Admin Portal.
+- **Encrypted Audit Evidence (AES-256-GCM / Seal + Walrus)**: đóng gói manifest kiểm toán mã hóa AES-256-GCM, lưu Walrus/DB, neo hash lên Sui, xác minh mật mã và giải mã JSON trực tiếp trên `/merchant/audit`.
+- HMAC-SHA256, chống replay qua Redis, rate limit fail-closed, idempotency và mã hóa API secret bằng AES-GCM.
 
 ## Cấu trúc dự án
 
@@ -100,7 +99,7 @@ LAP_TRINH_JAVA/
 ├── scripts/                    Helper JavaScript/Python cho demo và browser checks
 ├── test/                       demo.ps1, verify.ps1 và hướng dẫn chạy
 ├── docs/                       URD/SRS, UML, kiến trúc, vận hành và báo cáo
-├── docker-compose.yml          PostgreSQL, Redis, Signer, Core và Sui CLI
+├── docker-compose.yml          PostgreSQL, Redis, Signer, Core, Stripe CLI và Sui CLI
 ├── docker-compose.demo.yml     Override riêng cho kiểm tra demo local
 └── .env.example                Mẫu cấu hình; thay placeholder trước khi chạy
 ```
@@ -132,7 +131,10 @@ Sửa các giá trị trong `.env` trước khi khởi động:
 | Bảo mật Core | `API_KEY_MASTER_KEY`, `API_KEY_ADMIN_TOKEN`, `JWT_SECRET` |
 | Admin bootstrap | `DEFAULT_ADMIN_EMAIL`, `DEFAULT_ADMIN_PASSWORD` |
 | Core → Signer | `SIGNER_BASE_URL`, `SIGNER_SERVICE_TOKEN` |
-| Sui | `SUI_RPC_URL`, `SUI_PRIVATE_KEY`, `SUI_PACKAGE_ID`, `SUI_MODULE_NAME`, `SUI_ADMIN_CAP_ID`, `SUI_CONTRACT_VERSION=v2` |
+| Sui | `SUI_RPC_URL`, `SUI_PRIVATE_KEY`, `SUI_PACKAGE_ID`, `SUI_MODULE_NAME`, `SUI_ADMIN_CAP_ID`, `SUI_CONTRACT_VERSION` |
+| Google OIDC & Enoki | `APP_OIDC_GOOGLE_CLIENT_ID`, `APP_OIDC_GOOGLE_CLIENT_SECRET`, `ENOKI_API_KEY`, `ENOKI_NETWORK` |
+| Stripe Billing | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_ENTERPRISE` |
+| Walrus & Seal / Audit | `WALRUS_POC_ENABLED`, `WALRUS_PUBLISHER_URL`, `WALRUS_AGGREGATOR_URL`, `APP_SEAL_MASTER_KEY` |
 
 `API_KEY_MASTER_KEY` nên là khóa ngẫu nhiên 32 byte cho AES-256-GCM. Package v2, AdminCap, ví Signer và RPC phải cùng Sui network; ví Signer cần SUI Testnet để trả gas. Các giá trị mẫu không đủ để chạy live settlement.
 
@@ -163,10 +165,12 @@ Xem [Demo Guide](docs/Demo_Guide.md) để biết các bước thao tác, webhoo
 Nếu database đã được chuẩn bị và cấu hình Sui hợp lệ:
 
 ```powershell
-docker compose up -d --build postgres redis signer core
+docker compose up -d --build postgres redis signer core stripe-cli
 docker compose ps
 Invoke-RestMethod http://localhost:8080/actuator/health
 ```
+
+*(Có thể bỏ `stripe-cli` khỏi lệnh trên nếu không cần forward webhook Stripe local.)*
 
 Chờ các service healthy; Core health trả `status` là `UP` khi sẵn sàng. Lỗi thiếu gas, sai package/AdminCap hoặc Signer chưa cấu hình cần được xử lý trước khi kiểm tra settlement.
 
@@ -174,7 +178,7 @@ Chờ các service healthy; Core health trả `status` là `UP` khi sẵn sàng.
 |---|---|
 | Portal | <http://localhost:3000> |
 | Core health | <http://localhost:8080/actuator/health> |
-| Swagger UI | <http://localhost:8080/swagger-ui.html> |
+| Swagger UI | <http://localhost:8080/swagger-ui/index.html> |
 | Signer health | <http://localhost:3001/health> |
 | PostgreSQL | `localhost:5432` |
 | Redis | `localhost:6379` |
@@ -244,7 +248,7 @@ Chạy từ thư mục tương ứng:
 | `backend/` | `mvn --batch-mode verify` |
 | `sdk-java/` | `mvn --batch-mode test` |
 | `sdk-ts/`, `mcp-server/`, `signer/` | `npm ci`, `npm test`, `npm run build` |
-| `frontend/` | `npm ci`, `npm run lint`, `npm run build` |
+| `frontend/` | `npm ci`, `npm run lint`, `npm test`, `npm run build` |
 | `contracts/octapoint_move/` | `sui move build`, `sui move test` |
 
 ### Integration và acceptance

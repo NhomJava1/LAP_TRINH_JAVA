@@ -123,7 +123,7 @@ export default function AdminAnalyticsPage() {
             </div>
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div className="text-xs font-medium text-slate-500 uppercase">Tổng điểm hết hạn</div>
-              <div className="text-2xl xl:text-3xl font-bold text-orange-600 mt-2 break-words">
+              <div className="text-2xl xl:text-3xl font-bold text-red-600 mt-2 break-words">
                 {formatPoints(analytics.totalExpiredPoints ?? 0)}
               </div>
             </div>
@@ -158,22 +158,22 @@ export default function AdminAnalyticsPage() {
                         </span>
                       </div>
                       <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden flex gap-0.5">
-                        {d.issuedPoints > 0 && (
+                        {(d.issuedPoints ?? 0) > 0 && (
                           <div
                             className="bg-emerald-500 h-full rounded-l-full"
-                            style={{ width: `${Math.min(100, (d.issuedPoints / maxDaily) * 100)}%` }}
+                            style={{ width: `${Math.min(100, ((d.issuedPoints ?? 0) / maxDaily) * 100)}%` }}
                           />
                         )}
-                        {d.redeemedPoints > 0 && (
+                        {(d.redeemedPoints ?? 0) > 0 && (
                           <div
                             className="bg-purple-500 h-full rounded-r-full"
-                            style={{ width: `${Math.min(100, (d.redeemedPoints / maxDaily) * 100)}%` }}
+                            style={{ width: `${Math.min(100, ((d.redeemedPoints ?? 0) / maxDaily) * 100)}%` }}
                           />
                         )}
-                        {d.expiredPoints && d.expiredPoints > 0 && (
+                        {(d.expiredPoints ?? 0) > 0 && (
                           <div
-                            className="bg-orange-500 h-full rounded-r-full"
-                            style={{ width: `${Math.min(100, (d.expiredPoints / maxDaily) * 100)}%` }}
+                            className="bg-red-500 h-full rounded-r-full"
+                            style={{ width: `${Math.min(100, ((d.expiredPoints ?? 0) / maxDaily) * 100)}%` }}
                           />
                         )}
                       </div>

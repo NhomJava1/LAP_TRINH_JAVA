@@ -287,55 +287,57 @@ export default function MerchantCampaignsPage() {
           )}
         </div>
 
-        <aside className="border-t-4 border-teal-800 bg-slate-950 p-5 text-white sm:p-6">
-          <div className="flex items-start justify-between gap-4">
+        <aside className="self-start overflow-hidden rounded-2xl border border-teal-200/80 bg-white shadow-sm">
+          <div className="flex items-start justify-between gap-4 border-b border-teal-100 bg-gradient-to-br from-teal-50/90 via-emerald-50/50 to-white px-5 py-4 sm:px-6">
             <div>
-              <h2 className="text-lg font-semibold">Tạo chiến dịch</h2>
-              <p className="mt-1 text-sm leading-5 text-slate-300">Đặt giới hạn rõ ràng trước khi chiến dịch được áp dụng.</p>
+              <h2 className="text-lg font-semibold text-slate-900">Tạo chiến dịch</h2>
+              <p className="mt-1 text-sm leading-5 text-slate-600">Đặt giới hạn rõ ràng trước khi chiến dịch được áp dụng.</p>
             </div>
-            <span aria-hidden="true" className="text-3xl font-light text-teal-300">✳</span>
+            <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-700 text-base text-white shadow-sm">✳</span>
           </div>
-          <form onSubmit={submitCampaign} className="mt-5 space-y-3">
-            <label className="block text-sm font-medium text-slate-200">Tên chiến dịch
-              <input className={`${fieldClass} mt-1 text-slate-900`} required maxLength={160} value={draft.name}
+          <form onSubmit={submitCampaign} className="space-y-4 p-5 sm:p-6">
+            <label className="block text-xs font-semibold text-slate-700">Tên chiến dịch
+              <input className={`${fieldClass} mt-1.5 text-slate-900`} required maxLength={160} value={draft.name}
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Ví dụ: Cuối tuần nhân đôi điểm" />
             </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block text-sm font-medium text-slate-200">Bắt đầu
-                <input className={`${fieldClass} mt-1 text-slate-900`} type="datetime-local" required value={draft.startsAt}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-700">Bắt đầu
+                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="datetime-local" required value={draft.startsAt}
                   onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })} />
               </label>
-              <label className="block text-sm font-medium text-slate-200">Kết thúc
-                <input className={`${fieldClass} mt-1 text-slate-900`} type="datetime-local" required value={draft.endsAt}
+              <label className="block text-xs font-semibold text-slate-700">Kết thúc
+                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="datetime-local" required value={draft.endsAt}
                   onChange={(event) => setDraft({ ...draft, endsAt: event.target.value })} />
               </label>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block text-sm font-medium text-slate-200">Ngân sách điểm
-                <input className={`${fieldClass} mt-1 text-slate-900`} type="number" min="1" required value={draft.totalBudgetPoints}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-700">Ngân sách điểm
+                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="number" min="1" required value={draft.totalBudgetPoints}
                   onChange={(event) => setDraft({ ...draft, totalBudgetPoints: event.target.value })} />
               </label>
-              <label className="block text-sm font-medium text-slate-200">Hệ số thưởng
-                <input className={`${fieldClass} mt-1 text-slate-900`} type="number" step="0.1" min="1.01" max="100" required value={draft.multiplier}
+              <label className="block text-xs font-semibold text-slate-700">Hệ số thưởng
+                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="number" step="0.1" min="1.01" max="100" required value={draft.multiplier}
                   onChange={(event) => setDraft({ ...draft, multiplier: event.target.value })} />
               </label>
-              <label className="block text-sm font-medium text-slate-200">Giới hạn/khách
-                <input className={`${fieldClass} mt-1 text-slate-900`} type="number" min="1" required value={draft.perCustomerCapPoints}
+              <label className="block text-xs font-semibold text-slate-700">Giới hạn/khách
+                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="number" min="1" required value={draft.perCustomerCapPoints}
                   onChange={(event) => setDraft({ ...draft, perCustomerCapPoints: event.target.value })} />
               </label>
-              <label className="block text-sm font-medium text-slate-200">Giới hạn/lượt
-                <input className={`${fieldClass} mt-1 text-slate-900`} type="number" min="1" required value={draft.perTransactionCapPoints}
+              <label className="block text-xs font-semibold text-slate-700">Giới hạn/lượt
+                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="number" min="1" required value={draft.perTransactionCapPoints}
                   onChange={(event) => setDraft({ ...draft, perTransactionCapPoints: event.target.value })} />
               </label>
             </div>
-            <label className="block text-sm font-medium text-slate-200">Khách hàng mục tiêu
-              <textarea className={`${fieldClass} mt-1 min-h-20 resize-y text-slate-900`} value={draft.audience}
+            <label className="block text-xs font-semibold text-slate-700">Khách hàng mục tiêu
+              <textarea className={`${fieldClass} mt-1.5 min-h-20 resize-y text-slate-900`} value={draft.audience}
                 onChange={(event) => setDraft({ ...draft, audience: event.target.value })}
                 placeholder="Để trống áp dụng cho tất cả; hoặc nhập mã khách, cách nhau bằng dấu phẩy" />
             </label>
-            <p className="text-xs leading-5 text-slate-400">Điểm thưởng không vượt ngân sách chiến dịch, giới hạn mỗi khách và mỗi lượt tích điểm.</p>
+            <p className="rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+              Điểm thưởng không vượt ngân sách chiến dịch, giới hạn mỗi khách và mỗi lượt tích điểm.
+            </p>
             <button type="submit" disabled={saving || readOnly}
-              className="w-full rounded-lg bg-teal-400 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-teal-300 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-60">
+              className="w-full rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 focus:outline-none focus:ring-2 focus:ring-teal-700 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60">
               {saving ? 'Đang tạo…' : 'Tạo bản nháp'}
             </button>
           </form>

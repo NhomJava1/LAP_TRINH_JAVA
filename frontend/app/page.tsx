@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import HomeAuthActions from './HomeAuthActions';
+import { BrandMark } from '@/components/BrandMark';
 
 const API_DOCS_URL = `${(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080').replace(/\/+$/, '')}/swagger-ui.html`;
 
@@ -17,7 +18,7 @@ export default function Home() {
     <main className="public-page">
       <header className="public-header">
         <Link href="/" className="brand" aria-label="OctaPoint trang chủ">
-          <span className="brand-mark">O</span>
+          <BrandMark />
           <span>OctaPoint</span>
         </Link>
         <HomeAuthActions />
