@@ -55,6 +55,13 @@ services:
       SUI_MODULE_NAME: ${SUI_MODULE_NAME:-octapoint}
       SUI_ADMIN_CAP_ID: ${SUI_ADMIN_CAP_ID:?Set SUI_ADMIN_CAP_ID}
       SUI_CONTRACT_VERSION: ${SUI_CONTRACT_VERSION:-v2}
+      SUI_NETWORK: ${SUI_NETWORK:-testnet}
+      ENOKI_API_KEY: ${ENOKI_API_KEY:-}
+      ENOKI_BASE_URL: ${ENOKI_BASE_URL:-https://api.enoki.mystenlabs.com/v1}
+      SIGNER_MTLS_ENABLED: ${SIGNER_MTLS_ENABLED:-false}
+      SIGNER_MTLS_CERT_PATH: ${SIGNER_MTLS_CERT_PATH:-}
+      SIGNER_MTLS_KEY_PATH: ${SIGNER_MTLS_KEY_PATH:-}
+      SIGNER_MTLS_CA_PATH: ${SIGNER_MTLS_CA_PATH:-}
     ports:
       - "${SIGNER_PORT:-3001}:3001"
     healthcheck:
@@ -83,6 +90,23 @@ services:
       SETTLEMENT_MODE: ${SETTLEMENT_MODE:-LIVE}
       SIGNER_BASE_URL: ${SIGNER_BASE_URL:-http://signer:3001}
       SIGNER_SERVICE_TOKEN: ${SIGNER_SERVICE_TOKEN:?Set SIGNER_SERVICE_TOKEN}
+      APP_OIDC_GOOGLE_CLIENT_ID: ${APP_OIDC_GOOGLE_CLIENT_ID:-}
+      APP_OIDC_GOOGLE_CLIENT_SECRET: ${APP_OIDC_GOOGLE_CLIENT_SECRET:-}
+      APP_OIDC_GOOGLE_REDIRECT_URI: ${APP_OIDC_GOOGLE_REDIRECT_URI:-http://localhost:3000/login}
+      APP_OIDC_ENOKI_API_KEY: ${APP_OIDC_ENOKI_API_KEY:-}
+      APP_WALRUS_POC_ENABLED: ${APP_WALRUS_POC_ENABLED:-false}
+      WALRUS_POC_ENABLED: ${WALRUS_POC_ENABLED:-${APP_WALRUS_POC_ENABLED:-false}}
+      WALRUS_PUBLISHER_URL: ${WALRUS_PUBLISHER_URL:-https://publisher.walrus-testnet.walrus.space}
+      WALRUS_AGGREGATOR_URL: ${WALRUS_AGGREGATOR_URL:-https://aggregator.walrus-testnet.walrus.space}
+      APP_SEAL_MASTER_KEY: ${APP_SEAL_MASTER_KEY:-}
+      APP_CACHE_BALANCE_ENABLED: ${APP_CACHE_BALANCE_ENABLED:-true}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_STARTER: ${STRIPE_PRICE_STARTER:-}
+      STRIPE_PRICE_GROWTH: ${STRIPE_PRICE_GROWTH:-}
+      STRIPE_PRICE_ENTERPRISE: ${STRIPE_PRICE_ENTERPRISE:-}
+      STRIPE_SUCCESS_URL: ${STRIPE_SUCCESS_URL:-http://localhost:3000/merchant/billing?billing=success}
+      STRIPE_CANCEL_URL: ${STRIPE_CANCEL_URL:-http://localhost:3000/merchant/billing?billing=cancel}
     ports:
       - "8080:8080"
     depends_on:
@@ -92,6 +116,22 @@ services:
         condition: service_healthy
       signer:
         condition: service_healthy
+
+  stripe-cli:
+    image: stripe/stripe-cli:latest
+    container_name: octapoint_stripe_cli
+    hostname: octapoint-stripe-cli
+    restart: unless-stopped
+    command:
+      - listen
+      - --events
+      - checkout.session.completed,checkout.session.expired,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.created,invoice.finalized,invoice.paid,invoice.payment_failed,invoice.voided,invoice.marked_uncollectible,payment_intent.succeeded,payment_intent.payment_failed
+      - --api-key
+      - ${STRIPE_SECRET_KEY:-}
+      - --forward-to
+      - http://core:8080/api/webhooks/stripe
+    depends_on:
+      - core
 
 volumes:
   pgdata:
