@@ -214,6 +214,37 @@ class PostgresMigrationIntegrationTest {
         }
     }
 
+    @Test
+    void freshDatabaseMigratesThroughV13LatestSchema() throws SQLException {
+        Flyway latest = Flyway.configure()
+                .dataSource(url, user, password)
+                .schemas(schema)
+                .locations("classpath:db/migration")
+                .load();
+        latest.migrate();
+
+        List<String> versions = Arrays.stream(latest.info().applied())
+                .filter(m -> m.getVersion() != null)
+                .map(m -> m.getVersion().getVersion())
+                .toList();
+        assertTrue(versions.containsAll(List.of("11", "12", "13")),
+                "Expected V11-V13 migrations applied, got " + versions);
+
+        for (String table : List.of(
+                "tenant_rule_versions",
+                "held_transactions",
+                "tenant_modules",
+                "tenant_role_permissions",
+                "user_identity_links",
+                "oidc_auth_states",
+                "audit_evidence_bundles",
+                "offline_balance_snapshots",
+                "offline_sync_batches",
+                "offline_sync_results")) {
+            assertTrue(tableExists(table), "Expected table to exist after V13 migration: " + table);
+        }
+    }
+
     private void insertTenant() throws SQLException {
         execute("INSERT INTO tenants (id, name) VALUES ('tenant-a', 'Migration test tenant')");
     }

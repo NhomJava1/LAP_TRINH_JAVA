@@ -66,6 +66,12 @@ public class OutboxEvent implements Persistable<String> {
     @Column(name = "processing_started_at")
     private Instant processingStartedAt;
 
+    @Column(name = "lease_owner", length = 128)
+    private String leaseOwner;
+
+    @Column(name = "lease_expires_at")
+    private Instant leaseExpiresAt;
+
     @Column(name = "settled_at")
     private Instant settledAt;
 
@@ -227,6 +233,22 @@ public class OutboxEvent implements Persistable<String> {
 
     public void setProcessingStartedAt(Instant processingStartedAt) {
         this.processingStartedAt = processingStartedAt;
+    }
+
+    public String getLeaseOwner() {
+        return leaseOwner;
+    }
+
+    public void setLeaseOwner(String leaseOwner) {
+        this.leaseOwner = leaseOwner;
+    }
+
+    public Instant getLeaseExpiresAt() {
+        return leaseExpiresAt;
+    }
+
+    public void setLeaseExpiresAt(Instant leaseExpiresAt) {
+        this.leaseExpiresAt = leaseExpiresAt;
     }
 
     public Instant getSettledAt() {

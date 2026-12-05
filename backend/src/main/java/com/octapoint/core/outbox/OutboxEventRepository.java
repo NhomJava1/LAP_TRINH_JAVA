@@ -1,9 +1,11 @@
 package com.octapoint.core.outbox;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +34,24 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, String
     long countByStatus(String status);
 
     long countByTenantIdAndStatus(String tenantId, String status);
+
+    Optional<OutboxEvent> findTop1ByStatusOrderByCreatedAtAsc(String status);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE OutboxEvent e
+            SET e.leaseOwner = :owner,
+                e.leaseExpiresAt = :expiresAt,
+                e.processingStartedAt = :now
+            WHERE e.id = :id
+              AND e.status = 'PENDING'
+              AND (e.leaseExpiresAt IS NULL OR e.leaseExpiresAt < :now)
+            """)
+    int claimLease(
+            @Param("id") String id,
+            @Param("owner") String owner,
+            @Param("expiresAt") Instant expiresAt,
+            @Param("now") Instant now);
 
     @Query("""
             SELECT COALESCE(SUM(CASE WHEN e.status = 'PENDING' THEN 1L ELSE 0L END), 0) AS pendingSettlements,

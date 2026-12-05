@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.octapoint.core.chain.TestChainClientConfiguration;
 import com.octapoint.core.ledger.LedgerEntry;
 import com.octapoint.core.ledger.LedgerEntryRepository;
+import com.octapoint.core.tenant.TenantService;
+import com.octapoint.core.tenant.TenantStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -22,6 +24,7 @@ import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -33,6 +36,7 @@ class PortalBillingTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
     @Autowired private LedgerEntryRepository entries;
+    @Autowired private TenantService tenantService;
 
     @Test
     void billingCountsEveryTransactionInTheCurrentUtcMonthForThisTenant() throws Exception {
@@ -59,7 +63,33 @@ class PortalBillingTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.monthlyTransactions").value(125))
                 .andExpect(jsonPath("$.usageFeeVnd").value(62500))
-                .andExpect(jsonPath("$.invoicePeriod").value(month.toString()));
+                .andExpect(jsonPath("$.invoicePeriod").value(month.toString()))
+                .andExpect(jsonPath("$.billingMode").value("UNAVAILABLE"));
+    }
+
+    @Test
+    void changingPlanFailsClosedWhenStripeCredentialsAreAbsent() throws Exception {
+        String email = "billing-disabled-" + UUID.randomUUID() + "@test.io";
+        String password = "BillingTest123!";
+        var registration = mvc.perform(post("/api/portal/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("businessName", "Billing test", "name", "Owner",
+                                "email", email, "password", password))))
+                .andExpect(status().isCreated()).andReturn();
+        String tenantId = mapper.readTree(registration.getResponse().getContentAsString()).get("tenantId").asText();
+        tenantService.updateStatus(tenantId, TenantStatus.APPROVED);
+        var login = mvc.perform(post("/api/portal/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("email", email, "password", password))))
+                .andExpect(status().isOk()).andReturn();
+        String token = mapper.readTree(login.getResponse().getContentAsString()).get("token").asText();
+
+        mvc.perform(put("/api/portal/billing/plan")
+                        .header("Authorization", "Bearer " + token)
+                        .header("Idempotency-Key", "billing-disabled-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"plan\":\"GROWTH\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("BILLING_UNAVAILABLE"));
     }
 
     private void save(String tenantId, Instant createdAt) {
