@@ -1,0 +1,22 @@
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="octapointBg" x1="3" y1="2" x2="29" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#149985" />
+      <stop offset="100%" stop-color="#08685f" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="30" height="30" rx="9" fill="url(#octapointBg)" />
+  <polygon
+    points="11.9,6.2 20.1,6.2 25.8,11.9 25.8,20.1 20.1,25.8 11.9,25.8 6.2,20.1 6.2,11.9"
+    fill="#ffffff"
+    fill-opacity="0.12"
+    stroke="#e8fff9"
+    stroke-width="2"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M16 9L18.2 13.8L23 16L18.2 18.2L16 23L13.8 18.2L9 16L13.8 13.8Z"
+    fill="#ffffff"
+  />
+  <circle cx="16" cy="16" r="1.7" fill="#0d7c6f" />
+</svg>

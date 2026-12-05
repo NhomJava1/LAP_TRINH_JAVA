@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Activity, AlertTriangle, Building2, ChartNoAxesCombined, CreditCard, Layers, LayoutDashboard, Link2, LogOut, RefreshCw, ScrollText, Server } from 'lucide-react';
 import { useAuthStore } from '@/store/autoStore';
+import { BrandMark } from '@/components/BrandMark';
 
 const navItems = [
   { href: '/admin', label: 'Vận hành hệ thống', icon: LayoutDashboard },
@@ -32,7 +33,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return (
       <div className="portal-gate">
         <div className="portal-gate-card">
-          <span className="brand-mark">O</span>
+          <BrandMark />
           <h1>Khu vực quản trị</h1>
           <p>Đăng nhập bằng tài khoản quản trị hệ thống để tiếp tục.</p>
           <Link href="/login" className="button button-primary">Đến trang đăng nhập</Link>
@@ -51,7 +52,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     <div className="portal-shell admin-portal">
       <aside className="portal-sidebar">
         <div>
-          <Link href="/" className="brand"><span className="brand-mark">O</span><span>OctaPoint</span></Link>
+          <Link href="/" className="brand"><BrandMark /><span>OctaPoint</span></Link>
           <div className="workspace-card">
             <span className="workspace-avatar admin-avatar">A</span>
             <span className="workspace-copy"><strong>Điều hành</strong><small>Hệ thống OctaPoint</small></span>

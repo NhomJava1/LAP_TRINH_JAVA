@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/store/autoStore';
 import { tenantStatusBadge, tenantStatusLabel, tenantStatusNotice } from '@/features/auth/contracts.mjs';
+import { BrandMark } from '@/components/BrandMark';
 
 const navItems = [
   { href: '/merchant', label: 'Tổng quan', icon: LayoutDashboard, ownerOnly: false },
@@ -47,7 +48,7 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
     return (
       <div className="portal-gate">
         <div className="portal-gate-card">
-          <span className="brand-mark">O</span>
+          <BrandMark />
           <h1>Đăng nhập để tiếp tục</h1>
           <p>Cổng doanh nghiệp dành cho tài khoản Merchant và Staff.</p>
           <Link href="/login" className="button button-primary">Đến trang đăng nhập</Link>
@@ -75,7 +76,7 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
     <div className="portal-shell">
       <aside className="portal-sidebar">
         <div>
-          <Link href="/" className="brand"><span className="brand-mark">O</span><span>OctaPoint</span></Link>
+          <Link href="/" className="brand"><BrandMark /><span>OctaPoint</span></Link>
           <div className="workspace-card">
             <span className="workspace-avatar">{(tenantName || email || 'O').slice(0, 1).toUpperCase()}</span>
             <span className="workspace-copy"><strong>{tenantName || 'Doanh nghiệp'}</strong><small>{email}</small></span>
