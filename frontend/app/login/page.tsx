@@ -17,12 +17,22 @@ interface LoginResponse {
 }
 
 interface OidcStatusResponse {
-  provider: string;
-  configured: boolean;
+  provider?: string;
+  configured?: boolean;
+  googleConfigured?: boolean;
   enokiConfigured?: boolean;
+  enokiNetwork?: string;
+  providerStatus?: string;
 }
 
-const inFlightOidcCallbacks = new Map<string, Promise<LoginResponse>>();
+interface OidcCallbackResponse extends Partial<LoginResponse> {
+  onboardingRequired?: boolean;
+  onboardingToken?: string;
+  provider?: string;
+  zkLoginAddress?: string | null;
+}
+
+const inFlightOidcCallbacks = new Map<string, Promise<OidcCallbackResponse>>();
 
 export default function LoginPage() {
   return (
@@ -65,7 +75,7 @@ function LoginContent() {
     const callbackKey = `${state}:${code}`;
     let pendingPromise = inFlightOidcCallbacks.get(callbackKey);
     if (!pendingPromise) {
-      pendingPromise = apiFetch<LoginResponse>('/api/portal/auth/oidc/callback', {
+      pendingPromise = apiFetch<OidcCallbackResponse>('/api/portal/auth/oidc/callback', {
         method: 'POST',
         body: JSON.stringify({ code, state }),
       });
@@ -76,12 +86,32 @@ function LoginContent() {
     pendingPromise
       .then((data) => {
         if (!active) return;
+        if (data.onboardingRequired && data.onboardingToken) {
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem(
+              'octapoint_google_onboarding',
+              JSON.stringify({
+                onboardingToken: data.onboardingToken,
+                provider: data.provider ?? 'GOOGLE',
+                email: data.email ?? '',
+                name: data.name ?? '',
+                zkLoginAddress: data.zkLoginAddress ?? null,
+              }),
+            );
+          }
+          router.replace('/onboarding/google');
+          return;
+        }
+        if (!data.token || !data.role || !data.email) {
+          setError('Phản hồi xác thực Google OIDC không hợp lệ.');
+          return;
+        }
         login(data.token, data.role, {
           email: data.email,
-          name: data.name,
-          tenantId: data.tenantId,
-          tenantName: data.tenantName,
-          tenantStatus: data.tenantStatus,
+          name: data.name ?? data.email,
+          tenantId: data.tenantId ?? null,
+          tenantName: data.tenantName ?? null,
+          tenantStatus: data.tenantStatus ?? null,
         });
         router.push(data.role === 'ADMIN' ? '/admin' : '/merchant');
       })
@@ -131,12 +161,16 @@ function LoginContent() {
     setError(null);
     setOidcLoading(true);
     try {
-      const res = await apiFetch<{ authUrl: string }>('/api/portal/auth/oidc/start', {
+      const res = await apiFetch<{ authorizeUrl?: string; authUrl?: string }>('/api/portal/auth/oidc/start', {
         method: 'POST',
         body: JSON.stringify({ redirectUri: `${window.location.origin}/login` }),
       });
-      if (res.authUrl) {
-        window.location.assign(res.authUrl);
+      const targetUrl = res.authorizeUrl ?? res.authUrl;
+      if (targetUrl) {
+        window.location.assign(targetUrl);
+      } else {
+        setError('Máy chủ không trả về URL chuyển hướng OIDC.');
+        setOidcLoading(false);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể khởi tạo phiên Google / Enoki zkLogin.');
@@ -196,7 +230,7 @@ function LoginContent() {
         </form>
 
         <div className="mt-4 pt-4 border-t border-slate-200">
-          {oidcStatus?.configured ? (
+          {(oidcStatus?.googleConfigured ?? oidcStatus?.configured) ? (
             <button
               type="button"
               onClick={handleOidcStart}
@@ -205,7 +239,7 @@ function LoginContent() {
             >
               {oidcLoading
                 ? 'Đang chuyển hướng Google...'
-                : `Đăng nhập bằng Google${oidcStatus.enokiConfigured ? ' + Enoki zkLogin' : ''}`}
+                : `Đăng nhập bằng Google${oidcStatus?.enokiConfigured ? ' + Enoki zkLogin' : ''}`}
             </button>
           ) : (
             <p className="text-xs text-slate-500 text-center">

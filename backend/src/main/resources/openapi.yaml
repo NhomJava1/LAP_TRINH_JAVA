@@ -170,6 +170,27 @@ paths:
                 type: object
                 additionalProperties: true
 
+  /api/portal/auth/oidc/complete-onboarding:
+    post:
+      tags: [Auth]
+      summary: Hoàn tất khởi tạo hồ sơ doanh nghiệp sau khi xác thực Google OIDC / Enoki zkLogin
+      operationId: completeOidcOnboarding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: JWT Portal và thông tin doanh nghiệp vừa khởi tạo
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
   # ==================== 2. MERCHANT HMAC API ====================
   /api/merchant/v1/credits/issue:
     post:

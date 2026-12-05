@@ -28,12 +28,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class OidcZkLoginService {
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final Base64.Encoder URL_ENC = Base64.getUrlEncoder().withoutPadding();
+    private static final Duration ONBOARDING_TTL = Duration.ofMinutes(15);
+
+    private record PendingOnboarding(OidcProviderClient.VerifiedOidcIdentity identity, Instant expiresAt) {}
+
+    private final Map<String, PendingOnboarding> pendingOnboardings = new ConcurrentHashMap<>();
 
     private final OidcProperties properties;
     private final OidcProviderClient providerClient;
@@ -173,22 +179,98 @@ public class OidcZkLoginService {
                 user = matchedByEmail;
                 link = upsertLink(null, user.getId(), identity);
             } else if (businessName != null && !businessName.isBlank() && normalizedEmail != null) {
-                Tenant tenant = tenantService.registerTenant(businessName.trim(), normalizedEmail, null);
-                AppUser created = new AppUser();
-                created.setId("usr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
-                created.setTenantId(tenant.getId());
-                created.setName(identity.name() != null ? identity.name() : tenant.getName());
-                created.setEmail(normalizedEmail);
-                created.setPasswordHash(passwordEncoder.encode(randomToken(32)));
-                created.setRole("MERCHANT");
-                user = appUserRepository.save(created);
+                user = createMerchantWithTenant(businessName.trim(), identity.name(), normalizedEmail, null);
                 link = upsertLink(null, user.getId(), identity);
             } else {
-                throw new ApiException(HttpStatus.NOT_FOUND.value(), "OIDC_ACCOUNT_NOT_LINKED",
-                        "No OctaPoint account matches this Google identity; register first or supply businessName");
+                String onboardingToken = "onb_" + randomToken(24);
+                Instant now = Instant.now();
+                pendingOnboardings.entrySet().removeIf(e -> now.isAfter(e.getValue().expiresAt()));
+                pendingOnboardings.put(onboardingToken, new PendingOnboarding(identity, now.plus(ONBOARDING_TTL)));
+
+                Map<String, Object> pending = new LinkedHashMap<>();
+                pending.put("onboardingRequired", true);
+                pending.put("onboardingToken", onboardingToken);
+                pending.put("provider", identity.provider());
+                pending.put("email", normalizedEmail);
+                pending.put("name", identity.name());
+                pending.put("zkLoginAddress", identity.suiZkLoginAddress());
+                return pending;
             }
         }
 
+        return buildAuthResponse(user, link);
+    }
+
+    @Transactional
+    public Map<String, Object> completeOnboarding(
+            String onboardingToken,
+            String businessName,
+            String ownerName,
+            String phone) {
+        if (onboardingToken == null || onboardingToken.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_ONBOARDING_TOKEN",
+                    "onboardingToken is required");
+        }
+        if (businessName == null || businessName.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_BUSINESS_NAME",
+                    "businessName is required");
+        }
+
+        PendingOnboarding pending = pendingOnboardings.remove(onboardingToken.trim());
+        if (pending == null || Instant.now().isAfter(pending.expiresAt())) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED.value(), "EXPIRED_ONBOARDING_TOKEN",
+                    "Google onboarding session has expired; please sign in with Google again");
+        }
+
+        OidcProviderClient.VerifiedOidcIdentity identity = pending.identity();
+        String normalizedEmail = identity.email() != null ? identity.email().trim().toLowerCase() : null;
+        if (normalizedEmail == null || normalizedEmail.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "OIDC_EMAIL_MISSING",
+                    "Verified Google email is required to register a merchant account");
+        }
+
+        UserIdentityLink existingLink = linkRepository
+                .findByProviderAndProviderSubject(identity.provider(), identity.subject())
+                .orElse(null);
+        AppUser user;
+        UserIdentityLink link;
+        if (existingLink != null) {
+            user = appUserRepository.findById(existingLink.getUserId())
+                    .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED.value(), "USER_NOT_FOUND",
+                            "Linked user account no longer exists"));
+            link = upsertLink(existingLink, user.getId(), identity);
+        } else {
+            AppUser matchedByEmail = appUserRepository.findByEmail(normalizedEmail).orElse(null);
+            if (matchedByEmail != null) {
+                user = matchedByEmail;
+            } else {
+                String resolvedOwner = (ownerName != null && !ownerName.isBlank()) ? ownerName.trim() : identity.name();
+                String resolvedPhone = (phone != null && !phone.isBlank()) ? phone.trim() : null;
+                user = createMerchantWithTenant(businessName.trim(), resolvedOwner, normalizedEmail, resolvedPhone);
+            }
+            link = upsertLink(null, user.getId(), identity);
+        }
+
+        return buildAuthResponse(user, link);
+    }
+
+    private AppUser createMerchantWithTenant(
+            String businessName,
+            String ownerName,
+            String normalizedEmail,
+            String phone) {
+        Tenant tenant = tenantService.registerTenant(businessName, normalizedEmail, phone);
+        AppUser created = new AppUser();
+        created.setId("usr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
+        created.setTenantId(tenant.getId());
+        created.setName((ownerName != null && !ownerName.isBlank()) ? ownerName : tenant.getName());
+        created.setEmail(normalizedEmail);
+        created.setPasswordHash(passwordEncoder.encode(randomToken(32)));
+        created.setRole("MERCHANT");
+        return appUserRepository.save(created);
+    }
+
+    private Map<String, Object> buildAuthResponse(AppUser user, UserIdentityLink link) {
         String token = jwtService.generateToken(user);
         String tenantName = null;
         String tenantStatus = null;
