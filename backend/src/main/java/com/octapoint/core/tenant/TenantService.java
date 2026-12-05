@@ -20,6 +20,7 @@ public class TenantService {
 
     private final TenantRepository tenantRepository;
     private final TenantRuleRepository tenantRuleRepository;
+    private final TenantRuleVersionRepository ruleVersionRepository;
     private final boolean allowLocalWebhookTargets;
     private final ConcurrentHashMap<String, Tenant> tenantCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, TenantRule> ruleCache = new ConcurrentHashMap<>();
@@ -27,9 +28,11 @@ public class TenantService {
     public TenantService(
             TenantRepository tenantRepository,
             TenantRuleRepository tenantRuleRepository,
+            TenantRuleVersionRepository ruleVersionRepository,
             @Value("${app.security.webhook.allow-local-targets:false}") boolean allowLocalWebhookTargets) {
         this.tenantRepository = tenantRepository;
         this.tenantRuleRepository = tenantRuleRepository;
+        this.ruleVersionRepository = ruleVersionRepository;
         this.allowLocalWebhookTargets = allowLocalWebhookTargets;
     }
 
@@ -62,6 +65,7 @@ public class TenantService {
         defaultRule.setEarnVndPerPoint(1000L);
         defaultRule.setRedeemValueVndPerPoint(10L);
         TenantRule savedRule = tenantRuleRepository.save(defaultRule);
+        recordVersion(savedRule, "SYSTEM");
 
         tenantCache.put(saved.getId(), saved);
         ruleCache.put(saved.getId(), savedRule);
@@ -178,7 +182,9 @@ public class TenantService {
             rule.setTenantId(tenantId);
             rule.setEarnVndPerPoint(1000L);
             rule.setRedeemValueVndPerPoint(10L);
-            return tenantRuleRepository.save(rule);
+            TenantRule saved = tenantRuleRepository.save(rule);
+            recordVersion(saved, "SYSTEM");
+            return saved;
         });
         ruleCache.put(tenantId, loaded);
         return loaded;
@@ -208,6 +214,36 @@ public class TenantService {
             long goldThresholdPoints,
             BigDecimal silverMultiplier,
             BigDecimal goldMultiplier) {
+        TenantRule existing = getOrCreateRule(tenantId);
+        return updateAdvancedRuleWithFraudPolicy(
+                tenantId,
+                earnVndPerPoint,
+                redeemValueVndPerPoint,
+                pointExpiryDays,
+                silverThresholdPoints,
+                goldThresholdPoints,
+                silverMultiplier,
+                goldMultiplier,
+                existing.getHighSingleIssueThreshold(),
+                existing.getHighFrequencyLimitPerMin(),
+                existing.isAutoHoldEnabled(),
+                "PORTAL");
+    }
+
+    @Transactional
+    public TenantRule updateAdvancedRuleWithFraudPolicy(
+            String tenantId,
+            long earnVndPerPoint,
+            long redeemValueVndPerPoint,
+            int pointExpiryDays,
+            long silverThresholdPoints,
+            long goldThresholdPoints,
+            BigDecimal silverMultiplier,
+            BigDecimal goldMultiplier,
+            long highSingleIssueThreshold,
+            long highFrequencyLimitPerMin,
+            boolean autoHoldEnabled,
+            String changedBy) {
         if (earnVndPerPoint <= 0 || redeemValueVndPerPoint <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_RULE_RATE",
                     "Earn and redeem rates must be positive integers");
@@ -222,14 +258,20 @@ public class TenantService {
             throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_MULTIPLIER",
                     "Tier multipliers must be >= 1.0 and gold >= silver");
         }
+        if (highSingleIssueThreshold <= 0 || highFrequencyLimitPerMin <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_FRAUD_THRESHOLD",
+                    "Fraud thresholds must be positive integers");
+        }
 
         TenantRule rule = tenantRuleRepository.findByTenantId(tenantId).orElseGet(() -> {
             loadTenantFromDb(tenantId);
             TenantRule r = new TenantRule();
             r.setId("rule_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
             r.setTenantId(tenantId);
+            r.setRuleVersion(0);
             return r;
         });
+        int nextVersion = (rule.getRuleVersion() != null ? rule.getRuleVersion() : 0) + 1;
         rule.setEarnVndPerPoint(earnVndPerPoint);
         rule.setRedeemValueVndPerPoint(redeemValueVndPerPoint);
         rule.setPointExpiryDays(pointExpiryDays);
@@ -237,8 +279,36 @@ public class TenantService {
         rule.setGoldThresholdPoints(goldThresholdPoints);
         rule.setSilverMultiplier(silverMultiplier);
         rule.setGoldMultiplier(goldMultiplier);
+        rule.setHighSingleIssueThreshold(highSingleIssueThreshold);
+        rule.setHighFrequencyLimitPerMin(highFrequencyLimitPerMin);
+        rule.setAutoHoldEnabled(autoHoldEnabled);
+        rule.setRuleVersion(nextVersion);
         TenantRule saved = tenantRuleRepository.save(rule);
+        recordVersion(saved, changedBy);
         ruleCache.put(tenantId, saved);
         return saved;
+    }
+
+    public List<TenantRuleVersion> listRuleVersions(String tenantId) {
+        return ruleVersionRepository.findByTenantIdOrderByVersionDesc(tenantId);
+    }
+
+    private void recordVersion(TenantRule rule, String changedBy) {
+        TenantRuleVersion v = new TenantRuleVersion();
+        v.setId("rv_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
+        v.setTenantId(rule.getTenantId());
+        v.setVersion(rule.getRuleVersion() != null ? rule.getRuleVersion() : 1);
+        v.setEarnVndPerPoint(rule.getEarnVndPerPoint());
+        v.setRedeemValueVndPerPoint(rule.getRedeemValueVndPerPoint());
+        v.setPointExpiryDays(rule.getPointExpiryDays());
+        v.setSilverThresholdPoints(rule.getSilverThresholdPoints());
+        v.setGoldThresholdPoints(rule.getGoldThresholdPoints());
+        v.setSilverMultiplier(rule.getSilverMultiplier());
+        v.setGoldMultiplier(rule.getGoldMultiplier());
+        v.setHighSingleIssueThreshold(rule.getHighSingleIssueThreshold());
+        v.setHighFrequencyLimitPerMin(rule.getHighFrequencyLimitPerMin());
+        v.setAutoHoldEnabled(rule.isAutoHoldEnabled());
+        v.setChangedBy(changedBy);
+        ruleVersionRepository.save(v);
     }
 }

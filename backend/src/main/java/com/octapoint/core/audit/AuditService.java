@@ -1,10 +1,14 @@
 package com.octapoint.core.audit;
 
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -75,5 +79,22 @@ public class AuditService {
 
     public List<AuditLog> listByTenant(String tenantId) {
         return auditLogRepository.findTop100ByTenantIdOrderByCreatedAtDesc(tenantId);
+    }
+
+    public List<AuditLog> filterForExport(String tenantId, Instant from, Instant to) {
+        Specification<AuditLog> spec = (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> predicates = new ArrayList<>();
+            if (tenantId != null && !tenantId.isBlank()) {
+                predicates.add(cb.equal(root.get("tenantId"), tenantId.trim()));
+            }
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), from));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("createdAt"), to));
+            }
+            return cb.and(predicates.toArray(new jakarta.persistence.criteria.Predicate[0]));
+        };
+        return auditLogRepository.findAll(spec, Sort.by(Sort.Direction.DESC, "createdAt"));
     }
 }

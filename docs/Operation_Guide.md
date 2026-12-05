@@ -153,3 +153,16 @@ npm run demo
 | [Future_Work_Architecture.md](./Future_Work_Architecture.md) | Kiến trúc định hướng `v2.0` (`FR-16` zkLogin/Enoki, `FR-21` Walrus/Seal, `FR-24` ClickHouse CDC, Mainnet) |
 | [Project_Completion_Status_2026-12-02.md](./Project_Completion_Status_2026-12-02.md) | Quyết định giữ tech stack hiện có, kết quả kiểm chứng và giới hạn nghiệm thu |
 | [Project_Completion_Followup_2026-12-03.md](./Project_Completion_Followup_2026-12-03.md) | Các sửa đổi sau rà soát, kết quả kiểm thử và xác nhận còn lại |
+
+---
+
+## 8. Cập nhật Tính năng Mở rộng Portal & Vận hành Nâng cao
+
+### Biến môi trường Tùy chọn mới (`.env.example`)
+- **Signer mTLS & Enoki**: `SUI_NETWORK`, `ENOKI_API_KEY`, `ENOKI_BASE_URL`, `SIGNER_MTLS_ENABLED`, `SIGNER_MTLS_CERT_PATH`, `SIGNER_MTLS_KEY_PATH`, `SIGNER_MTLS_CA_PATH`.
+- **Google OIDC / zkLogin**: `APP_OIDC_GOOGLE_CLIENT_ID`, `APP_OIDC_GOOGLE_CLIENT_SECRET`, `APP_OIDC_GOOGLE_REDIRECT_URI`, `APP_OIDC_ENOKI_API_KEY`.
+- **Walrus / Seal & Cache & Stripe**: `WALRUS_PUBLISHER_URL`, `WALRUS_AGGREGATOR_URL`, `APP_WALRUS_POC_ENABLED`, `APP_SEAL_MASTER_KEY`, `APP_CACHE_BALANCE_ENABLED`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_ENTERPRISE`.
+
+### Màn hình Portal & Admin Mới
+- **Merchant Portal**: `/merchant/audit` (Gói bằng chứng kiểm toán mã hóa AES-256-GCM & xác minh Walrus/Sui), `/merchant/offline` (Cấp Balance Snapshot cho POS offline & đối soát lô đồng bộ).
+- **Admin Portal**: `/admin/monitoring` (TPS gateway, p50/p95/p99 latency, outbox lag & Enoki gas treasury), `/admin/billing` (Tổng hợp doanh thu & subscription Stripe), `/admin/modules` (Duyệt/triển khai module động & chỉnh sửa ma trận RBAC).

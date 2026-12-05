@@ -2,15 +2,16 @@
 
 import Link from 'next/link';
 import { FormEvent, useState } from 'react';
-import { apiFetch } from '@/lib/api';
+import { ApiError, apiFetch } from '@/lib/api';
+import { isDefinitiveRejection, planSubmission } from '@/features/credits/pendingOperation.mjs';
 import { useAuthStore } from '@/store/autoStore';
 
 type TransactionKind = 'issue' | 'redeem';
 
 interface TransactionResult {
-  transactionId: string;
-  customerId: string;
-  orderId: string;
+  transactionId?: string;
+  customerId?: string;
+  orderId?: string;
   pointsIssued?: number;
   pointsRedeemed?: number;
   balance?: number;
@@ -18,6 +19,10 @@ interface TransactionResult {
   settlementStatus?: string;
   settlementMode?: string;
   txDigest?: string | null;
+  status?: string;
+  alertId?: string;
+  heldTransactionId?: string;
+  message?: string;
 }
 
 interface PendingTransaction {
@@ -72,10 +77,18 @@ export default function MerchantTransactionsPage() {
       setOrderId('');
       setValue('');
     } catch (requestError) {
-      setPending(transaction);
-      setError(requestError instanceof Error
-        ? requestError.message
-        : 'Không thể xác nhận kết quả giao dịch. Hãy gửi lại đúng yêu cầu đang chờ.');
+      const status = requestError instanceof ApiError ? requestError.status : undefined;
+      if (isDefinitiveRejection(status)) {
+        setPending(null);
+        setError(requestError instanceof Error
+          ? requestError.message
+          : 'Giao dịch bị từ chối. Vui lòng kiểm tra dữ liệu và thử lại.');
+      } else {
+        setPending(transaction);
+        setError(requestError instanceof Error
+          ? `${requestError.message} — Kết quả chưa được xác nhận; hãy gửi lại đúng yêu cầu đang chờ hoặc kiểm tra lịch sử giao dịch.`
+          : 'Không thể xác nhận kết quả giao dịch. Hãy gửi lại đúng yêu cầu đang chờ.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -83,28 +96,21 @@ export default function MerchantTransactionsPage() {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) {
-      void sendTransaction(pending);
-      return;
-    }
+    if (submitting) return;
 
-    const amount = Number(value);
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
+    try {
+      const plan = planSubmission({
+        existing: pending,
+        form: { kind, customerId, orderId, value },
+      });
+      const transaction = plan.request as PendingTransaction;
+      setPending(transaction);
+      void sendTransaction(transaction);
+    } catch {
       setError(kind === 'issue'
         ? 'Số tiền VND phải là số nguyên dương.'
         : 'Số điểm phải là số nguyên dương.');
-      return;
     }
-
-    const transaction: PendingTransaction = {
-      kind,
-      customerId: customerId.trim(),
-      orderId: orderId.trim(),
-      value: amount,
-      idempotencyKey: crypto.randomUUID(),
-    };
-    setPending(transaction);
-    void sendTransaction(transaction);
   };
 
   const abandonPending = () => {
@@ -238,7 +244,25 @@ export default function MerchantTransactionsPage() {
         </form>
       </section>
 
-      {result && (
+      {result && result.status === 'HELD' && (
+        <section aria-live="polite" className="rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-950 sm:p-6">
+          <h2 className="text-lg font-bold">Giao dịch đang bị tạm giữ để rà soát (HELD)</h2>
+          <p className="mt-2 text-sm text-amber-900">
+            {result.message || 'Hệ thống phát hiện vượt ngưỡng an toàn và đã tạm giữ giao dịch trước khi ghi sổ cái.'}
+          </p>
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+            <div><dt className="text-amber-800">Held Transaction ID</dt><dd className="mt-1 break-all font-mono">{result.heldTransactionId ?? '—'}</dd></div>
+            <div><dt className="text-amber-800">Alert ID</dt><dd className="mt-1 break-all font-mono">{result.alertId ?? '—'}</dd></div>
+            <div><dt className="text-amber-800">Customer</dt><dd className="mt-1 font-medium">{result.customerId ?? '—'}</dd></div>
+            <div><dt className="text-amber-800">Trạng thái</dt><dd className="mt-1 font-semibold">HELD</dd></div>
+          </dl>
+          <Link href="/merchant/analytics" className="mt-4 inline-block text-sm font-semibold text-amber-900 underline underline-offset-2">
+            Mở Phân tích &amp; Cảnh báo để xử lý (Release / Reject)
+          </Link>
+        </section>
+      )}
+
+      {result && result.status !== 'HELD' && (
         <section aria-live="polite" className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950 sm:p-6">
           <h2 className="text-lg font-bold">Đã ghi nhận giao dịch</h2>
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">

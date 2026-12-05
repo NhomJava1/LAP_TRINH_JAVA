@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { apiFetch } from '@/lib/api';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ApiError, apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/autoStore';
 
 interface LoginResponse {
@@ -16,13 +16,86 @@ interface LoginResponse {
   tenantStatus: string | null;
 }
 
+interface OidcStatusResponse {
+  provider: string;
+  configured: boolean;
+  enokiConfigured?: boolean;
+}
+
+const inFlightOidcCallbacks = new Map<string, Promise<LoginResponse>>();
+
 export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="auth-page"><div className="text-sm text-slate-500">Đang tải...</div></div>}>
+      <LoginContent />
+    </Suspense>
+  );
+}
+
+function LoginContent() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [oidcStatus, setOidcStatus] = useState<OidcStatusResponse | null>(null);
+  const [oidcLoading, setOidcLoading] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const login = useAuthStore((state) => state.login);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<OidcStatusResponse>('/api/portal/auth/oidc/status')
+      .then((res) => {
+        if (active) setOidcStatus(res);
+      })
+      .catch(() => {
+        if (active) setOidcStatus({ provider: 'GOOGLE', configured: false });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const code = searchParams.get('code');
+    const state = searchParams.get('state');
+    if (!code || !state) return;
+
+    const callbackKey = `${state}:${code}`;
+    let pendingPromise = inFlightOidcCallbacks.get(callbackKey);
+    if (!pendingPromise) {
+      pendingPromise = apiFetch<LoginResponse>('/api/portal/auth/oidc/callback', {
+        method: 'POST',
+        body: JSON.stringify({ code, state }),
+      });
+      inFlightOidcCallbacks.set(callbackKey, pendingPromise);
+    }
+
+    let active = true;
+    pendingPromise
+      .then((data) => {
+        if (!active) return;
+        login(data.token, data.role, {
+          email: data.email,
+          name: data.name,
+          tenantId: data.tenantId,
+          tenantName: data.tenantName,
+          tenantStatus: data.tenantStatus,
+        });
+        router.push(data.role === 'ADMIN' ? '/admin' : '/merchant');
+      })
+      .catch((err) => {
+        inFlightOidcCallbacks.delete(callbackKey);
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Xác thực OIDC / zkLogin thất bại.');
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [searchParams, login, router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,23 +115,40 @@ export default function LoginPage() {
         tenantStatus: data.tenantStatus,
       });
 
-      if (data.role === 'ADMIN') {
-        router.push('/admin');
-      } else {
-        router.push('/merchant');
-      }
+      router.push(data.role === 'ADMIN' ? '/admin' : '/merchant');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Đăng nhập thất bại');
+      if (err instanceof ApiError && err.status === 429) {
+        setError('Quá nhiều lần thử đăng nhập. Vui lòng đợi vài phút rồi thử lại.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Đăng nhập thất bại');
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleOidcStart = async () => {
+    setError(null);
+    setOidcLoading(true);
+    try {
+      const res = await apiFetch<{ authUrl: string }>('/api/portal/auth/oidc/start', {
+        method: 'POST',
+        body: JSON.stringify({ redirectUri: `${window.location.origin}/login` }),
+      });
+      if (res.authUrl) {
+        window.location.assign(res.authUrl);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể khởi tạo phiên Google / Enoki zkLogin.');
+      setOidcLoading(false);
+    }
+  };
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f5f7f8] p-4">
+    <div className="auth-page">
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-md p-8">
         <div className="mb-6 text-center">
-            <Link href="/" className="text-sm font-semibold text-teal-700 hover:underline">
+          <Link href="/" className="text-sm font-semibold text-teal-700 hover:underline">
             ← Về trang chủ OctaPoint
           </Link>
           <h1 className="text-2xl font-bold text-slate-900 mt-2">Đăng nhập Portal</h1>
@@ -81,7 +171,7 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@company.com"
-            className="w-full px-3 py-2 border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-600"
+              className="w-full px-3 py-2 border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-600"
               required
             />
           </div>
@@ -104,6 +194,26 @@ export default function LoginPage() {
             {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </button>
         </form>
+
+        <div className="mt-4 pt-4 border-t border-slate-200">
+          {oidcStatus?.configured ? (
+            <button
+              type="button"
+              onClick={handleOidcStart}
+              disabled={oidcLoading}
+              className="w-full border border-slate-300 bg-white text-slate-800 py-2 rounded font-medium text-sm hover:bg-slate-50 disabled:opacity-60"
+            >
+              {oidcLoading
+                ? 'Đang chuyển hướng Google...'
+                : `Đăng nhập bằng Google${oidcStatus.enokiConfigured ? ' + Enoki zkLogin' : ''}`}
+            </button>
+          ) : (
+            <p className="text-xs text-slate-500 text-center">
+              Google OIDC / Enoki zkLogin chưa được cấu hình trên máy chủ (cần biến môi trường{' '}
+              <code className="font-mono">APP_OIDC_GOOGLE_CLIENT_ID</code>).
+            </p>
+          )}
+        </div>
 
         <div className="mt-5 rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 space-y-1">
           <div className="font-semibold text-slate-700">Tài khoản Admin mặc định (Demo):</div>

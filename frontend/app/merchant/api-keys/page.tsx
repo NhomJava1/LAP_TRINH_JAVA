@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/autoStore';
+import { integrationGuide, scopesForDisplay } from '@/features/developers/contracts.mjs';
+import { buildCreateApiKeyBody } from '@/features/developers/api.mjs';
 
 interface ApiKeyItem {
   id: string;
@@ -27,6 +29,7 @@ export default function ApiKeysPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const guide = integrationGuide();
 
   const loadKeys = async () => {
     setLoading(true);
@@ -68,7 +71,7 @@ export default function ApiKeysPage() {
     try {
       const created = await apiFetch<CreatedApiKey>('/api/portal/api-keys', {
         method: 'POST',
-        body: JSON.stringify({ name: newKeyName || 'Merchant Key', scopes }),
+        body: JSON.stringify(buildCreateApiKeyBody({ name: newKeyName, scopes })),
       });
       setCreatedSecret(created);
       setNewKeyName('');
@@ -81,6 +84,7 @@ export default function ApiKeysPage() {
   };
 
   const handleRotate = async (keyId: string) => {
+    if (!window.confirm('Xoay vòng sẽ thu hồi key cũ ngay lập tức. Tiếp tục?')) return;
     setBusy(true);
     setError(null);
     try {
@@ -97,6 +101,7 @@ export default function ApiKeysPage() {
   };
 
   const handleRevoke = async (keyId: string) => {
+    if (!window.confirm('Thu hồi key sẽ vô hiệu hóa tích hợp đang dùng key này. Tiếp tục?')) return;
     setBusy(true);
     setError(null);
     try {
@@ -244,7 +249,7 @@ export default function ApiKeysPage() {
                 <tr key={k.id} className="border-b border-slate-100 hover:bg-slate-50">
                   <td className="p-4 font-medium text-slate-900">{k.name}</td>
                   <td className="p-4 font-mono text-xs text-slate-700">{k.apiKey}</td>
-                  <td className="p-4 text-xs text-slate-600">{k.scopes}</td>
+                  <td className="p-4 text-xs text-slate-600">{scopesForDisplay(k.scopes).join(', ')}</td>
                   <td className="p-4">
                     <span
                       className={`px-2 py-0.5 rounded text-xs font-semibold ${
@@ -287,6 +292,37 @@ export default function ApiKeysPage() {
       </div>
         </>
       )}
+
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5" aria-labelledby="dev-center-heading">
+        <h2 id="dev-center-heading" className="text-lg font-semibold text-slate-900">Developer Center</h2>
+        <p className="text-sm text-slate-600">
+          Hướng dẫn tích hợp TypeScript SDK và OctaPoint MCP Server cho backend merchant và AI Assistant.
+        </p>
+
+        <details className="border border-slate-200 rounded-lg p-4">
+          <summary className="cursor-pointer font-medium text-slate-700">TypeScript SDK — khởi tạo và ký HMAC</summary>
+          <pre className="mt-3 p-3 bg-slate-900 text-slate-100 rounded text-xs overflow-x-auto"><code>{guide.tsSdkSnippet}</code></pre>
+        </details>
+
+        <details className="border border-slate-200 rounded-lg p-4">
+          <summary className="cursor-pointer font-medium text-slate-700">OctaPoint MCP Server — công cụ cho AI Assistant</summary>
+          <div className="mt-3 text-sm text-slate-700 space-y-2">
+            <p>{guide.mcpNote}</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Cài đặt: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">npm i -g @octapoint/mcp-server</code></li>
+              <li>Biến môi trường: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">OCTAPOINT_API_KEY</code>, <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">OCTAPOINT_API_SECRET</code>, <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">OCTAPOINT_BASE_URL</code></li>
+              <li>Bật công cụ ghi: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">MCP_WRITE_TOOLS_ENABLED=true</code></li>
+            </ul>
+          </div>
+        </details>
+
+        <details className="border border-slate-200 rounded-lg p-4">
+          <summary className="cursor-pointer font-medium text-slate-700">Checklist tích hợp</summary>
+          <ul className="mt-3 list-disc pl-5 space-y-1 text-sm text-slate-700">
+            {guide.checklist.map((item, i) => <li key={i}>{item}</li>)}
+          </ul>
+        </details>
+      </section>
     </div>
   );
 }

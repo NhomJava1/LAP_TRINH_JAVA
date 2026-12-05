@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { apiFetch } from '@/lib/api';
+import { API_BASE, apiFetch } from '@/lib/api';
+import { useAuthStore } from '@/store/autoStore';
 
 interface AuditLogItem {
   id: string;
@@ -18,9 +19,29 @@ interface AuditLogItem {
 }
 
 export default function AdminAuditLogsPage() {
+  const { token } = useAuthStore();
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const exportLogs = async (format: 'csv' | 'json') => {
+    setError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/audit-logs/export?format=${format}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `audit-logs.${format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Xuất audit logs thất bại.');
+    }
+  };
 
   const loadLogs = async () => {
     setLoading(true);
@@ -53,20 +74,36 @@ export default function AdminAuditLogsPage() {
   }, []);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
+    <div className="admin-audit-page max-w-6xl mx-auto space-y-6">
+      <div className="admin-audit-header flex flex-wrap items-center justify-between gap-3">
+        <div className="admin-audit-heading min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Audit Logs Hệ thống</h1>
           <p className="text-sm text-slate-500 mt-1">
             Truy vết các thao tác quản trị, phát hành/thu hồi API key, chữ ký sai và replay attack (FR-15).
           </p>
         </div>
-        <button
-          onClick={loadLogs}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
-        >
-          Làm mới
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void exportLogs('csv')}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
+          >
+            Xuất CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void exportLogs('json')}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
+          >
+            Xuất JSON
+          </button>
+          <button
+            onClick={loadLogs}
+            className="admin-audit-refresh px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
+          >
+            Làm mới
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -75,7 +112,66 @@ export default function AdminAuditLogsPage() {
         </div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-sm">
+      {loading ? (
+        <div className="admin-audit-state">Đang tải...</div>
+      ) : logs.length === 0 ? (
+        <div className="admin-audit-state">Chưa có bản ghi audit nào.</div>
+      ) : (
+        <div className="admin-audit-cards" aria-label="Bản ghi nhật ký kiểm toán">
+          {logs.map((log) => (
+            <article key={log.id} className="admin-audit-card">
+              <div className="admin-audit-card-heading">
+                <div className="admin-audit-timestamp">
+                  <span>Thời gian</span>
+                  <time dateTime={log.createdAt ?? undefined}>
+                    {log.createdAt ? new Date(log.createdAt).toLocaleString('vi-VN') : '-'}
+                  </time>
+                </div>
+                <span
+                  className={`admin-audit-result px-2 py-0.5 rounded font-semibold ${
+                    log.result === 'SUCCESS'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-red-100 text-red-700'
+                  }`}
+                >
+                  {log.result}
+                </span>
+              </div>
+              <dl className="admin-audit-fields">
+                <div>
+                  <dt>Actor / Vai trò</dt>
+                  <dd>
+                    <span>{log.actor}</span>
+                    <span>{log.actorRole || '-'}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Hành động</dt>
+                  <dd>{log.action}</dd>
+                </div>
+                <div className="admin-audit-target">
+                  <dt>Đối tượng</dt>
+                  <dd>
+                    <span>{log.targetType || '-'}</span>
+                    <span>{log.targetId || '-'}</span>
+                  </dd>
+                </div>
+                <div className="admin-audit-details">
+                  <dt>Chi tiết</dt>
+                  <dd>{log.details || '-'}</dd>
+                </div>
+              </dl>
+            </article>
+          ))}
+        </div>
+      )}
+
+      <div
+        className="admin-audit-table-scroll bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-sm"
+        role="region"
+        aria-label="Bảng nhật ký kiểm toán"
+        tabIndex={0}
+      >
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
             <tr>
@@ -110,8 +206,8 @@ export default function AdminAuditLogsPage() {
                     <div className="font-medium text-slate-900">{log.actor}</div>
                     <div className="text-slate-400">{log.actorRole || '-'}</div>
                   </td>
-                  <td className="p-3.5 font-mono font-semibold text-slate-800">{log.action}</td>
-                  <td className="p-3.5 font-mono text-slate-600">
+                  <td className="p-3.5 font-mono font-semibold text-slate-800 break-all">{log.action}</td>
+                  <td className="p-3.5 font-mono text-slate-600 break-all">
                     {log.targetType}: {log.targetId || '-'}
                   </td>
                   <td className="p-3.5">

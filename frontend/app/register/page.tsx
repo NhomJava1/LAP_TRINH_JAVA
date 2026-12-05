@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { apiFetch } from '@/lib/api';
+import { ApiError, apiFetch } from '@/lib/api';
+import { tenantStatusLabel, tenantStatusNotice } from '@/features/auth/contracts.mjs';
 
 interface RegisterResponse {
   merchantId: string;
@@ -39,14 +40,20 @@ export default function RegisterPage() {
       });
       setCreated(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Đăng ký thất bại');
+      if (err instanceof ApiError && err.status === 409) {
+        setError('Email này đã được đăng ký. Vui lòng dùng email khác hoặc đăng nhập.');
+      } else if (err instanceof ApiError && err.status === 429) {
+        setError('Quá nhiều lần đăng ký. Vui lòng đợi rồi thử lại.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Đăng ký thất bại');
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f5f7f8] p-4">
+    <div className="auth-page">
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-md p-8">
         <div className="mb-6 text-center">
           <Link href="/" className="text-sm font-semibold text-teal-700 hover:underline">
@@ -66,13 +73,11 @@ export default function RegisterPage() {
                 Doanh nghiệp <strong>{created.businessName}</strong> (Mã:{' '}
                 <code className="font-mono">{created.tenantId}</code>) đã được tạo với trạng thái{' '}
                 <span className="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold text-xs">
-                  {created.status}
+                  {tenantStatusLabel(created.status)}
                 </span>
                 .
               </p>
-              <p className="text-xs text-emerald-800">
-                Vui lòng chờ Admin duyệt trước khi tạo API Key và thực hiện giao dịch điểm.
-              </p>
+              <p className="text-xs text-emerald-800">{tenantStatusNotice(created.status)}</p>
             </div>
             <Link
               href="/login"

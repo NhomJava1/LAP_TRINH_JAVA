@@ -1,6 +1,7 @@
 package com.octapoint.core.ledger;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -8,7 +9,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
-public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, String> {
+public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, String>, JpaSpecificationExecutor<LedgerEntry> {
 
     List<LedgerEntry> findTop100ByTenantIdOrderByCreatedAtDesc(String tenantId);
 
@@ -27,7 +28,8 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, String
 
     @Query("""
             SELECT COALESCE(SUM(CASE WHEN e.type = 'ISSUE' THEN e.amount ELSE 0 END), 0) AS totalIssuedPoints,
-                   COALESCE(SUM(CASE WHEN e.type = 'REDEEM' THEN e.amount ELSE 0 END), 0) AS totalRedeemedPoints
+                   COALESCE(SUM(CASE WHEN e.type = 'REDEEM' THEN e.amount ELSE 0 END), 0) AS totalRedeemedPoints,
+                   COALESCE(SUM(CASE WHEN e.type = 'EXPIRE' THEN e.amount ELSE 0 END), 0) AS totalExpiredPoints
             FROM LedgerEntry e
             WHERE e.tenantId = :tenantId
             """)
@@ -37,5 +39,7 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, String
         BigDecimal getTotalIssuedPoints();
 
         BigDecimal getTotalRedeemedPoints();
+
+        BigDecimal getTotalExpiredPoints();
     }
 }

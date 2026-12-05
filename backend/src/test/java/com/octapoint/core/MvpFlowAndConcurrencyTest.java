@@ -2,6 +2,8 @@ package com.octapoint.core;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.octapoint.core.ledger.CustomerRepository;
+import com.octapoint.core.ledger.LedgerEntryRepository;
 import com.octapoint.core.outbox.OutboxEvent;
 import com.octapoint.core.outbox.OutboxEventRepository;
 import com.octapoint.core.outbox.OutboxSettlementWorker;
@@ -20,6 +22,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -57,6 +60,12 @@ class MvpFlowAndConcurrencyTest {
 
     @Autowired
     private OutboxEventRepository outboxEventRepository;
+
+    @Autowired
+    private CustomerRepository customerRepository;
+
+    @Autowired
+    private LedgerEntryRepository ledgerEntryRepository;
 
     @Test
     void endToEndMvpFlowRbacReplayIdempotencyAndConcurrency() throws Exception {
@@ -260,6 +269,7 @@ class MvpFlowAndConcurrencyTest {
         ExecutorService pool = Executors.newFixedThreadPool(20);
         CountDownLatch ready = new CountDownLatch(20);
         CountDownLatch start = new CountDownLatch(1);
+        List<String> responseBodies = Collections.synchronizedList(new ArrayList<>());
         List<Callable<Integer>> tasks = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
             final int idx = i;
@@ -273,6 +283,7 @@ class MvpFlowAndConcurrencyTest {
                         apiKey,
                         apiSecret
                 ).andReturn();
+                responseBodies.add(res.getResponse().getContentAsString());
                 return res.getResponse().getStatus();
             });
         }
@@ -298,10 +309,27 @@ class MvpFlowAndConcurrencyTest {
         performSignedGet("/api/merchant/v1/credits/balance", "customerId=C_CONC", apiKey, apiSecret)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.balance").value(0));
+        performSignedGet("/api/merchant/v1/credits/campaigns", null, apiKey, apiSecret)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+        String sequenceDiagnostics = "responses=" + responseBodies
+                + ", ledger=" + ledgerEntryRepository
+                .findTop100ByTenantIdAndCustomerIdOrderByCreatedAtDesc(tenantAId, "C_CONC").stream()
+                .map(entry -> entry.getType() + ":" + entry.getChainSeq()).toList()
+                + ", outbox=" + outboxEventRepository.findAll().stream()
+                .filter(event -> tenantAId.equals(event.getTenantId()) && "C_CONC".equals(event.getCustomerId()))
+                .map(event -> event.getEventType() + ":" + event.getChainSeq() + ":" + event.getStatus())
+                .toList();
+        assertEquals(10L, customerRepository.findById(tenantAId + ":C_CONC").orElseThrow().getChainSeq(),
+                "Every successful redemption must advance the customer's settlement sequence; " + sequenceDiagnostics);
 
         // 9. Outbox settlement worker + manual retry (FR-33) + Audit logs
         int settled = outboxWorker.processPendingBatch();
-        assertTrue(settled >= 13);
+        assertTrue(settled >= 13, "Expected at least 13 settlements; got " + settled + ": "
+                + outboxEventRepository.findAll().stream()
+                .map(event -> event.getEventType() + "/" + event.getChainSeq() + "/" + event.getStatus()
+                        + "/" + event.getLastError())
+                .toList());
 
         List<OutboxEvent> allEvents = outboxEventRepository.findAll();
         OutboxEvent firstEvent = allEvents.get(0);
@@ -359,7 +387,7 @@ class MvpFlowAndConcurrencyTest {
         String ts = String.valueOf(Instant.now().getEpochSecond());
         String nonce = UUID.randomUUID().toString();
         String sig = sign("GET", path, query, ts, nonce, "", apiSecret);
-        return mockMvc.perform(get(path + "?" + query)
+        return mockMvc.perform(get(path + (query != null && !query.isBlank() ? "?" + query : ""))
                 .header("X-OP-Key", apiKey)
                 .header("X-OP-Timestamp", ts)
                 .header("X-OP-Nonce", nonce)

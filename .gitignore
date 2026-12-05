@@ -28,6 +28,7 @@ Desktop.ini
 
 # Java / Maven
 .m2/
+.m2-repository/
 target/
 build/
 out/

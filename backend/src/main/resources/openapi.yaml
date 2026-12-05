@@ -114,6 +114,62 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/portal/auth/oidc/status:
+    get:
+      tags: [Auth]
+      summary: Trạng thái cấu hình Google OIDC và Enoki zkLogin
+      operationId: getOidcStatus
+      responses:
+        '200':
+          description: Trạng thái OIDC/Enoki
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/auth/oidc/start:
+    post:
+      tags: [Auth]
+      summary: Khởi tạo phiên đăng nhập Google OIDC PKCE
+      operationId: startOidcLogin
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: URL xác thực OIDC
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/auth/oidc/callback:
+    post:
+      tags: [Auth]
+      summary: Hoàn tất callback Google OIDC và ánh xạ địa chỉ zkLogin
+      operationId: completeOidcCallback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: JWT Portal và thông tin zkLogin
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
   # ==================== 2. MERCHANT HMAC API ====================
   /api/merchant/v1/credits/issue:
     post:
@@ -332,6 +388,135 @@ paths:
                 type: object
                 additionalProperties: true
 
+  /api/merchant/v1/credits/campaigns:
+    get:
+      tags: [Merchant HMAC API]
+      summary: Xem chiến dịch loyalty của tenant đã xác thực
+      operationId: listMerchantCampaignsViaHmac
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      responses:
+        '200':
+          description: Danh sách chiến dịch và ngân sách còn lại
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      tags: [Merchant HMAC API]
+      summary: Tạo chiến dịch điểm thưởng qua HMAC API (scope ISSUE)
+      operationId: createMerchantCampaignViaHmac
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '201':
+          description: Tạo chiến dịch thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/merchant/v1/credits/campaigns/{campaignId}/transition:
+    post:
+      tags: [Merchant HMAC API]
+      summary: Chuyển trạng thái chiến dịch qua HMAC API (scope ISSUE)
+      operationId: transitionMerchantCampaignViaHmac
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      parameters:
+        - name: campaignId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Trạng thái mới của chiến dịch
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/merchant/v1/offline/snapshots:
+    post:
+      tags: [Merchant HMAC API]
+      summary: Cấp balance snapshot có chữ ký cho POS offline
+      operationId: issueMerchantOfflineSnapshot
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '201':
+          description: Snapshot số dư và hạn mức chi offline
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/merchant/v1/offline/sync:
+    post:
+      tags: [Merchant HMAC API]
+      summary: Đồng bộ batch giao dịch offline và phát hiện xung đột
+      operationId: syncMerchantOfflineBatch
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Kết quả đồng bộ từng thao tác offline
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
   # ==================== 3. MERCHANT PORTAL ====================
   /api/portal/dashboard:
     get:
@@ -508,6 +693,107 @@ paths:
                 type: object
                 additionalProperties: true
 
+  /api/portal/rules/versions:
+    get:
+      tags: [Merchant Portal]
+      summary: Lịch sử phiên bản quy tắc điểm thưởng của Tenant
+      operationId: listPortalRuleVersions
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách phiên bản rule
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/portal/campaigns:
+    get:
+      tags: [Merchant Portal]
+      summary: Xem các chiến dịch điểm thưởng của Tenant
+      operationId: listPortalCampaigns
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách chiến dịch
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      tags: [Merchant Portal]
+      summary: Tạo chiến dịch điểm thưởng
+      operationId: createPortalCampaign
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, startsAt, endsAt, totalBudgetPoints, perCustomerCapPoints, perTransactionCapPoints, multiplier]
+              properties:
+                name: { type: string }
+                startsAt: { type: string, format: date-time }
+                endsAt: { type: string, format: date-time }
+                totalBudgetPoints: { type: integer, format: int64 }
+                perCustomerCapPoints: { type: integer, format: int64 }
+                perTransactionCapPoints: { type: integer, format: int64 }
+                multiplier: { type: number }
+                audienceCustomerIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '201':
+          description: Đã tạo chiến dịch ở trạng thái nháp
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/campaigns/{campaignId}/transition:
+    post:
+      tags: [Merchant Portal]
+      summary: Chuyển trạng thái chiến dịch theo lịch và thời hạn
+      operationId: transitionPortalCampaign
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: campaignId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [SCHEDULED, ACTIVE, COMPLETED, CANCELLED]
+      responses:
+        '200':
+          description: Đã cập nhật trạng thái chiến dịch
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
   /api/portal/transactions:
     get:
       tags: [Merchant Portal]
@@ -628,6 +914,104 @@ paths:
         '422':
           description: Khách hàng không đủ số dư điểm
 
+  /api/portal/transactions/page:
+    get:
+      tags: [Merchant Portal]
+      summary: Tra cứu lịch sử giao dịch có phân trang và bộ lọc
+      operationId: pagePortalTransactions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Trang lịch sử giao dịch
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/transactions/export:
+    get:
+      tags: [Merchant Portal]
+      summary: Xuất lịch sử giao dịch ra CSV hoặc JSON
+      operationId: exportPortalTransactions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: customerId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: File xuất CSV hoặc JSON
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
   /api/portal/customers:
     get:
       tags: [Merchant Portal]
@@ -679,6 +1063,90 @@ paths:
                 items:
                   type: object
                   additionalProperties: true
+
+  /api/portal/anomalies/{alertId}/review:
+    post:
+      tags: [Merchant Portal]
+      summary: Duyệt, từ chối hoặc bỏ qua cảnh báo/giao dịch bị giữ của Tenant
+      operationId: reviewPortalAnomaly
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewAnomalyRequest'
+      responses:
+        '200':
+          description: Kết quả xử lý cảnh báo
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/modules:
+    get:
+      tags: [Merchant Portal]
+      summary: Danh sách module chức năng và trạng thái triển khai của Tenant
+      operationId: listPortalModules
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách module
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/portal/modules/{moduleCode}/request:
+    post:
+      tags: [Merchant Portal]
+      summary: Merchant yêu cầu kích hoạt/triển khai module
+      operationId: requestPortalModule
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: moduleCode
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Trạng thái module sau khi gửi yêu cầu
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/rbac/matrix:
+    get:
+      tags: [Merchant Portal]
+      summary: Xem ma trận phân quyền RBAC của Tenant
+      operationId: getPortalRbacMatrix
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Ma trận phân quyền
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
 
   /api/portal/events/stream:
     get:
@@ -814,6 +1282,272 @@ paths:
                 type: object
                 additionalProperties: true
 
+  /api/portal/staff/{userId}:
+    delete:
+      tags: [Merchant Portal]
+      summary: Xóa tài khoản STAFF thuộc Tenant
+      operationId: deletePortalStaff
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Đã xóa STAFF
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/identities:
+    get:
+      tags: [Merchant Portal]
+      summary: Danh sách danh tính Google/zkLogin đã liên kết
+      operationId: listPortalIdentities
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách identity links
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/portal/identities/{linkId}:
+    delete:
+      tags: [Merchant Portal]
+      summary: Hủy liên kết danh tính OIDC/zkLogin
+      operationId: unlinkPortalIdentity
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: linkId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Đã hủy liên kết
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/sponsorship/request:
+    post:
+      tags: [Merchant Portal]
+      summary: Yêu cầu Enoki tài trợ gas cho giao dịch Sui
+      operationId: requestPortalSponsorship
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Transaction bytes đã được tài trợ gas
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/audit-evidence:
+    get:
+      tags: [Merchant Portal]
+      summary: Danh sách gói chứng cứ kiểm toán mã hóa của Tenant
+      operationId: listPortalAuditEvidence
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách evidence bundles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      tags: [Merchant Portal]
+      summary: Tạo, mã hóa, neo Sui và tải chứng cứ kiểm toán lên Walrus
+      operationId: createPortalAuditEvidence
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '201':
+          description: Đã tạo evidence bundle
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/audit-evidence/{id}/download:
+    get:
+      tags: [Merchant Portal]
+      summary: Tải và giải mã manifest chứng cứ kiểm toán
+      operationId: downloadPortalAuditEvidence
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Manifest đã giải mã và xác minh hash
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/audit-evidence/{id}/verify:
+    post:
+      tags: [Merchant Portal]
+      summary: Xác minh tính toàn vẹn hash/anchor/Walrus của gói chứng cứ
+      operationId: verifyPortalAuditEvidence
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Kết quả xác minh
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/offline/snapshots:
+    get:
+      tags: [Merchant Portal]
+      summary: Danh sách snapshot số dư POS offline của Tenant
+      operationId: listPortalOfflineSnapshots
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách snapshot
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      tags: [Merchant Portal]
+      summary: Cấp snapshot số dư có hạn mức chi offline
+      operationId: issuePortalOfflineSnapshot
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '201':
+          description: Snapshot đã ký
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/offline/sync:
+    post:
+      tags: [Merchant Portal]
+      summary: Đồng bộ batch giao dịch offline từ Portal
+      operationId: syncPortalOfflineBatch
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Kết quả đồng bộ
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/offline/batches:
+    get:
+      tags: [Merchant Portal]
+      summary: Lịch sử các đợt đồng bộ offline của Tenant
+      operationId: listPortalOfflineBatches
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách batch sync
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/portal/offline/conflicts:
+    get:
+      tags: [Merchant Portal]
+      summary: Danh sách xung đột giao dịch offline/online của Tenant
+      operationId: listPortalOfflineConflicts
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách xung đột
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
   /api/portal/billing:
     get:
       tags: [Merchant Portal]
@@ -830,6 +1564,36 @@ paths:
                 type: object
                 additionalProperties: true
 
+  /api/webhooks/stripe:
+    post:
+      tags: [Billing]
+      summary: Receive a signed Stripe subscription, invoice, and payment event
+      operationId: receiveStripeBillingWebhook
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: Event recorded or confirmed as a duplicate
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Signature or payload is invalid or expired
+        '503':
+          description: Stripe webhook verification is not configured
+
   /api/portal/billing/plan:
     put:
       tags: [Merchant Portal]
@@ -837,6 +1601,13 @@ paths:
       operationId: updatePortalBillingPlan
       security:
         - BearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            maxLength: 200
       requestBody:
         required: true
         content:
@@ -1051,6 +1822,50 @@ paths:
                   type: object
                   additionalProperties: true
 
+  /api/admin/audit-logs/export:
+    get:
+      tags: [Admin API]
+      summary: Xuất Audit Logs ra CSV hoặc JSON
+      operationId: exportAdminAuditLogs
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: File xuất CSV hoặc JSON
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
   /api/admin/analytics:
     get:
       tags: [Admin API]
@@ -1101,13 +1916,306 @@ paths:
                   type: object
                   additionalProperties: true
 
+  /api/admin/anomalies/{alertId}/review:
+    post:
+      tags: [Admin API]
+      summary: Admin duyệt, từ chối hoặc bỏ qua cảnh báo/giao dịch bị giữ
+      operationId: reviewAdminAnomaly
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewAnomalyRequest'
+      responses:
+        '200':
+          description: Kết quả xử lý cảnh báo
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/modules:
+    get:
+      tags: [Admin API]
+      summary: Danh sách module của toàn bộ hoặc một Tenant
+      operationId: listAdminModules
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách module
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/admin/tenants/{tenantId}/modules/{moduleCode}/deploy:
+    post:
+      tags: [Admin API]
+      summary: Phê duyệt và triển khai module cho Tenant
+      operationId: deployAdminTenantModule
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: moduleCode
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Đã triển khai module
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/tenants/{tenantId}/modules/{moduleCode}/disable:
+    post:
+      tags: [Admin API]
+      summary: Tắt module của Tenant
+      operationId: disableAdminTenantModule
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: moduleCode
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Đã tắt module
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/rbac/matrix:
+    get:
+      tags: [Admin API]
+      summary: Xem ma trận phân quyền RBAC
+      operationId: getAdminRbacMatrix
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ma trận phân quyền
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    put:
+      tags: [Admin API]
+      summary: Cập nhật quyền RBAC cho vai trò của Tenant
+      operationId: updateAdminRbacMatrix
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRbacPermissionRequest'
+      responses:
+        '200':
+          description: Đã cập nhật ma trận phân quyền
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/monitoring/overview:
+    get:
+      tags: [Admin API]
+      summary: Thống kê TPS, độ trễ p50/p95/p99 theo cửa sổ 60s và số dư ví Signer/Enoki
+      operationId: getAdminMonitoringOverview
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Chỉ số giám sát hạ tầng và blockchain
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/billing/overview:
+    get:
+      tags: [Admin API]
+      summary: Tổng hợp doanh thu Stripe thực thu và trạng thái thuê bao toàn hệ thống
+      operationId: getAdminBillingOverview
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thống kê billing admin
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/billing/tenants:
+    get:
+      tags: [Admin API]
+      summary: Danh sách gói cước và doanh thu đã thu theo từng Tenant
+      operationId: listAdminBillingTenants
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách billing theo tenant
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/admin/audit-evidence:
+    get:
+      tags: [Admin API]
+      summary: Danh sách gói chứng cứ kiểm toán toàn hệ thống
+      operationId: listAdminAuditEvidence
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách evidence bundles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      tags: [Admin API]
+      summary: Tạo gói chứng cứ kiểm toán mã hóa cấp Admin
+      operationId: createAdminAuditEvidence
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '201':
+          description: Đã tạo evidence bundle
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/audit-evidence/{id}/download:
+    get:
+      tags: [Admin API]
+      summary: Admin tải và giải mã manifest chứng cứ kiểm toán
+      operationId: downloadAdminAuditEvidence
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Manifest đã giải mã
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/admin/audit-evidence/{id}/verify:
+    post:
+      tags: [Admin API]
+      summary: Admin xác minh tính toàn vẹn gói chứng cứ kiểm toán
+      operationId: verifyAdminAuditEvidence
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Kết quả xác minh
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
   /api/admin/reconcile:
     post:
       tags: [Admin API]
-      summary: Chạy đối soát số dư giữa PostgreSQL và Sui Blockchain
+      summary: Chạy đối soát toàn cục hoặc theo tenant giữa PostgreSQL và Sui Blockchain
       operationId: runAdminReconciliation
       security:
         - BearerAuth: []
+      parameters:
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
       responses:
         '200':
           description: Kết quả báo cáo đối soát
@@ -1387,6 +2495,10 @@ components:
           type: string
         balance:
           type: integer
+          format: int64
+        spendableBalance:
+          type: integer
+          format: int64
         settlementStatus:
           type: string
           enum: [PENDING, SETTLED, FAILED, PAUSED_GAS_QUOTA]
@@ -1397,6 +2509,9 @@ components:
         customerId:
           type: string
         balance:
+          type: integer
+          format: int64
+        spendableBalance:
           type: integer
           format: int64
         lifetimeEarnedPoints:
@@ -1591,3 +2706,35 @@ components:
           type: integer
           format: int64
           minimum: 0
+
+    ReviewAnomalyRequest:
+      type: object
+      required:
+        - action
+        - reason
+      properties:
+        action:
+          type: string
+          enum: [RELEASE, REJECT, DISMISS]
+        reason:
+          type: string
+        expectedVersion:
+          type: integer
+          format: int64
+
+    UpdateRbacPermissionRequest:
+      type: object
+      required:
+        - tenantId
+        - roleName
+        - permissionCode
+        - granted
+      properties:
+        tenantId:
+          type: string
+        roleName:
+          type: string
+        permissionCode:
+          type: string
+        granted:
+          type: boolean

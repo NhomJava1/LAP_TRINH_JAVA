@@ -1,0 +1,346 @@
+'use client';
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { ApiError, apiFetch } from '@/lib/api';
+import { useAuthStore } from '@/store/autoStore';
+
+type CampaignStatus = 'DRAFT' | 'SCHEDULED' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+
+type Campaign = {
+  id: string;
+  name: string;
+  status: CampaignStatus;
+  startsAt: string;
+  endsAt: string;
+  totalBudgetPoints: number;
+  usedBudgetPoints: number;
+  remainingBudgetPoints: number;
+  perCustomerCapPoints: number;
+  perTransactionCapPoints: number;
+  multiplier: number;
+  audienceCustomerIds: string[];
+};
+
+type CampaignDraft = {
+  name: string;
+  startsAt: string;
+  endsAt: string;
+  totalBudgetPoints: string;
+  perCustomerCapPoints: string;
+  perTransactionCapPoints: string;
+  multiplier: string;
+  audience: string;
+};
+
+const localDateTime = (date: Date) => {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+};
+
+const initialDraft = (): CampaignDraft => {
+  const startsAt = new Date(Date.now() + 60 * 60_000);
+  const endsAt = new Date(startsAt.getTime() + 7 * 24 * 60 * 60_000);
+  return {
+    name: '',
+    startsAt: localDateTime(startsAt),
+    endsAt: localDateTime(endsAt),
+    totalBudgetPoints: '10000',
+    perCustomerCapPoints: '500',
+    perTransactionCapPoints: '100',
+    multiplier: '1.5',
+    audience: '',
+  };
+};
+
+const statusLabels: Record<CampaignStatus, string> = {
+  DRAFT: 'Bản nháp',
+  SCHEDULED: 'Đã lên lịch',
+  ACTIVE: 'Đang chạy',
+  COMPLETED: 'Đã kết thúc',
+  CANCELLED: 'Đã hủy',
+};
+
+const statusStyles: Record<CampaignStatus, string> = {
+  DRAFT: 'bg-slate-100 text-slate-700',
+  SCHEDULED: 'bg-blue-100 text-blue-800',
+  ACTIVE: 'bg-emerald-100 text-emerald-800',
+  COMPLETED: 'bg-indigo-100 text-indigo-800',
+  CANCELLED: 'bg-rose-100 text-rose-800',
+};
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+}
+
+function formatPoints(value: number) {
+  return new Intl.NumberFormat('vi-VN').format(value);
+}
+
+export default function MerchantCampaignsPage() {
+  const role = useAuthStore((state) => state.role);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [draft, setDraft] = useState<CampaignDraft>(initialDraft);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [busyCampaign, setBusyCampaign] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [clock, setClock] = useState(0);
+
+  const loadCampaigns = useCallback(async () => {
+    setError(null);
+    try {
+      setCampaigns(await apiFetch<Campaign[]>('/api/portal/campaigns'));
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Không thể tải chiến dịch.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadCampaigns(), 0);
+    const initialClock = window.setTimeout(() => setClock(Date.now()), 0);
+    const refreshClock = window.setInterval(() => setClock(Date.now()), 30_000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(initialClock);
+      window.clearInterval(refreshClock);
+    };
+  }, [loadCampaigns]);
+
+  const summary = useMemo(() => ({
+    active: campaigns.filter((campaign) => campaign.status === 'ACTIVE').length,
+    scheduled: campaigns.filter((campaign) => campaign.status === 'SCHEDULED').length,
+    remaining: campaigns.reduce((total, campaign) => total + campaign.remainingBudgetPoints, 0),
+  }), [campaigns]);
+
+  const submitCampaign = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch<Campaign>('/api/portal/campaigns', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: draft.name.trim(),
+          startsAt: new Date(draft.startsAt).toISOString(),
+          endsAt: new Date(draft.endsAt).toISOString(),
+          totalBudgetPoints: Number(draft.totalBudgetPoints),
+          perCustomerCapPoints: Number(draft.perCustomerCapPoints),
+          perTransactionCapPoints: Number(draft.perTransactionCapPoints),
+          multiplier: Number(draft.multiplier),
+          audienceCustomerIds: draft.audience.split(',').map((id) => id.trim()).filter(Boolean),
+        }),
+      });
+      setDraft(initialDraft());
+      setMessage('Đã tạo chiến dịch ở trạng thái bản nháp.');
+      await loadCampaigns();
+    } catch (requestError) {
+      const detail = requestError instanceof ApiError ? requestError.message : null;
+      setError(detail || (requestError instanceof Error ? requestError.message : 'Không thể tạo chiến dịch.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const transitionCampaign = async (campaign: Campaign, status: CampaignStatus) => {
+    setBusyCampaign(campaign.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch<Campaign>(`/api/portal/campaigns/${encodeURIComponent(campaign.id)}/transition`, {
+        method: 'POST',
+        body: JSON.stringify({ status }),
+      });
+      setMessage(`Đã chuyển chiến dịch “${campaign.name}” sang trạng thái ${statusLabels[status].toLowerCase()}.`);
+      await loadCampaigns();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Không thể đổi trạng thái chiến dịch.');
+    } finally {
+      setBusyCampaign(null);
+    }
+  };
+
+  if (loading) return <div className="text-slate-500">Đang tải chiến dịch...</div>;
+
+  const now = clock;
+  const fieldClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20';
+  const readOnly = role !== 'MERCHANT';
+
+  return (
+    <main className="mx-auto max-w-7xl space-y-7">
+      <header className="flex flex-col gap-5 border-b border-slate-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div className="max-w-2xl">
+          <p className="text-sm font-semibold text-teal-800">Merchant portal / Loyalty</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Chiến dịch điểm thưởng</h1>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            Lên lịch ưu đãi có giới hạn ngân sách, thời gian và nhóm khách hàng. Điểm thưởng được ghi cùng giao dịch tích điểm.
+          </p>
+        </div>
+        <div className="flex gap-3 text-sm">
+          <div className="min-w-28 border-l-2 border-emerald-600 pl-3">
+            <div className="text-2xl font-semibold tabular-nums text-slate-950">{summary.active}</div>
+            <div className="text-slate-500">Đang chạy</div>
+          </div>
+          <div className="min-w-28 border-l-2 border-blue-600 pl-3">
+            <div className="text-2xl font-semibold tabular-nums text-slate-950">{summary.scheduled}</div>
+            <div className="text-slate-500">Đã lên lịch</div>
+          </div>
+        </div>
+      </header>
+
+      {message && <div role="status" className="border-l-4 border-emerald-600 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{message}</div>}
+      {error && <div role="alert" className="border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm text-rose-900">{error}</div>}
+
+      <section className="grid gap-7 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.8fr)]">
+        <div className="min-w-0">
+          <div className="mb-3 flex items-baseline justify-between gap-4">
+            <h2 className="text-lg font-semibold text-slate-950">Danh sách chiến dịch</h2>
+            <p className="text-sm text-slate-500">Còn {formatPoints(summary.remaining)} điểm trong ngân sách</p>
+          </div>
+          {campaigns.length === 0 ? (
+            <div className="border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+              <h3 className="font-semibold text-slate-900">Chưa có chiến dịch nào</h3>
+              <p className="mt-2 text-sm text-slate-600">Tạo chiến dịch đầu tiên để bắt đầu thưởng điểm theo thời gian và nhóm khách hàng.</p>
+            </div>
+          ) : (
+            <div className="overflow-hidden border border-slate-200 bg-white">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-left text-sm">
+                  <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3">Chiến dịch</th>
+                      <th className="px-4 py-3">Thời gian</th>
+                      <th className="px-4 py-3">Ngân sách còn lại</th>
+                      <th className="px-4 py-3">Trạng thái</th>
+                      <th className="px-4 py-3"><span className="sr-only">Thao tác</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {campaigns.map((campaign) => {
+                      const canStart = campaign.status === 'SCHEDULED' && now >= new Date(campaign.startsAt).getTime();
+                      const canComplete = campaign.status === 'ACTIVE' && now >= new Date(campaign.endsAt).getTime();
+                      const canCancel = ['DRAFT', 'SCHEDULED', 'ACTIVE'].includes(campaign.status);
+                      return (
+                        <tr key={campaign.id}>
+                          <td className="px-4 py-4 align-top">
+                            <div className="font-semibold text-slate-950">{campaign.name}</div>
+                            <div className="mt-1 text-xs text-slate-500">{campaign.multiplier}× · tối đa {formatPoints(campaign.perTransactionCapPoints)} điểm/lượt</div>
+                          </td>
+                          <td className="px-4 py-4 align-top text-xs leading-5 text-slate-600">
+                            <div>Bắt đầu {formatDate(campaign.startsAt)}</div>
+                            <div>Kết thúc {formatDate(campaign.endsAt)}</div>
+                          </td>
+                          <td className="px-4 py-4 align-top tabular-nums text-slate-800">
+                            <div className="font-semibold">{formatPoints(campaign.remainingBudgetPoints)} điểm</div>
+                            <div className="mt-1 text-xs text-slate-500">Đã dùng {formatPoints(campaign.usedBudgetPoints)} / {formatPoints(campaign.totalBudgetPoints)}</div>
+                          </td>
+                          <td className="px-4 py-4 align-top">
+                            <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[campaign.status]}`}>
+                              {statusLabels[campaign.status]}
+                            </span>
+                            {campaign.audienceCustomerIds.length > 0 && (
+                              <div className="mt-2 text-xs text-slate-500">{campaign.audienceCustomerIds.length} khách hàng</div>
+                            )}
+                          </td>
+                          <td className="px-4 py-4 align-top text-right">
+                            {!readOnly && campaign.status === 'DRAFT' && (
+                              <button type="button" disabled={busyCampaign === campaign.id} onClick={() => void transitionCampaign(campaign, 'SCHEDULED')}
+                                className="rounded-md border border-blue-300 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50">
+                                Lên lịch
+                              </button>
+                            )}
+                            {!readOnly && canStart && (
+                              <button type="button" disabled={busyCampaign === campaign.id} onClick={() => void transitionCampaign(campaign, 'ACTIVE')}
+                                className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+                                Bắt đầu
+                              </button>
+                            )}
+                            {!readOnly && canComplete && (
+                              <button type="button" disabled={busyCampaign === campaign.id} onClick={() => void transitionCampaign(campaign, 'COMPLETED')}
+                                className="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50 disabled:opacity-50">
+                                Kết thúc
+                              </button>
+                            )}
+                            {!readOnly && canCancel && (
+                              <button type="button" disabled={busyCampaign === campaign.id} onClick={() => void transitionCampaign(campaign, 'CANCELLED')}
+                                className="ml-2 rounded-md px-2 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                                Hủy
+                              </button>
+                            )}
+                            {campaign.status === 'SCHEDULED' && !canStart && (
+                              <span className="text-xs text-slate-500">Chờ đến giờ bắt đầu</span>
+                            )}
+                            {campaign.status === 'ACTIVE' && !canComplete && (
+                              <span className="text-xs text-slate-500">Đang áp dụng</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <aside className="border-t-4 border-teal-800 bg-slate-950 p-5 text-white sm:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold">Tạo chiến dịch</h2>
+              <p className="mt-1 text-sm leading-5 text-slate-300">Đặt giới hạn rõ ràng trước khi chiến dịch được áp dụng.</p>
+            </div>
+            <span aria-hidden="true" className="text-3xl font-light text-teal-300">✳</span>
+          </div>
+          <form onSubmit={submitCampaign} className="mt-5 space-y-3">
+            <label className="block text-sm font-medium text-slate-200">Tên chiến dịch
+              <input className={`${fieldClass} mt-1 text-slate-900`} required maxLength={160} value={draft.name}
+                onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Ví dụ: Cuối tuần nhân đôi điểm" />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-sm font-medium text-slate-200">Bắt đầu
+                <input className={`${fieldClass} mt-1 text-slate-900`} type="datetime-local" required value={draft.startsAt}
+                  onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })} />
+              </label>
+              <label className="block text-sm font-medium text-slate-200">Kết thúc
+                <input className={`${fieldClass} mt-1 text-slate-900`} type="datetime-local" required value={draft.endsAt}
+                  onChange={(event) => setDraft({ ...draft, endsAt: event.target.value })} />
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-sm font-medium text-slate-200">Ngân sách điểm
+                <input className={`${fieldClass} mt-1 text-slate-900`} type="number" min="1" required value={draft.totalBudgetPoints}
+                  onChange={(event) => setDraft({ ...draft, totalBudgetPoints: event.target.value })} />
+              </label>
+              <label className="block text-sm font-medium text-slate-200">Hệ số thưởng
+                <input className={`${fieldClass} mt-1 text-slate-900`} type="number" step="0.1" min="1.01" max="100" required value={draft.multiplier}
+                  onChange={(event) => setDraft({ ...draft, multiplier: event.target.value })} />
+              </label>
+              <label className="block text-sm font-medium text-slate-200">Giới hạn/khách
+                <input className={`${fieldClass} mt-1 text-slate-900`} type="number" min="1" required value={draft.perCustomerCapPoints}
+                  onChange={(event) => setDraft({ ...draft, perCustomerCapPoints: event.target.value })} />
+              </label>
+              <label className="block text-sm font-medium text-slate-200">Giới hạn/lượt
+                <input className={`${fieldClass} mt-1 text-slate-900`} type="number" min="1" required value={draft.perTransactionCapPoints}
+                  onChange={(event) => setDraft({ ...draft, perTransactionCapPoints: event.target.value })} />
+              </label>
+            </div>
+            <label className="block text-sm font-medium text-slate-200">Khách hàng mục tiêu
+              <textarea className={`${fieldClass} mt-1 min-h-20 resize-y text-slate-900`} value={draft.audience}
+                onChange={(event) => setDraft({ ...draft, audience: event.target.value })}
+                placeholder="Để trống áp dụng cho tất cả; hoặc nhập mã khách, cách nhau bằng dấu phẩy" />
+            </label>
+            <p className="text-xs leading-5 text-slate-400">Điểm thưởng không vượt ngân sách chiến dịch, giới hạn mỗi khách và mỗi lượt tích điểm.</p>
+            <button type="submit" disabled={saving || readOnly}
+              className="w-full rounded-lg bg-teal-400 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-teal-300 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-60">
+              {saving ? 'Đang tạo…' : 'Tạo bản nháp'}
+            </button>
+          </form>
+        </aside>
+      </section>
+    </main>
+  );
+}
