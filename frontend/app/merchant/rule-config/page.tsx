@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/autoStore';
 
+import { moduleStatusMeta, normalizeModuleRow } from '@/features/governance/contracts.mjs';
+
 interface TenantRule {
   id: string;
   tenantId: string;
@@ -14,7 +16,22 @@ interface TenantRule {
   goldThresholdPoints: number;
   silverMultiplier: number;
   goldMultiplier: number;
+  highSingleIssueThreshold: number;
+  highFrequencyLimitPerMin: number;
+  autoHoldEnabled: boolean;
+  ruleVersion: number;
   updatedAt: string | null;
+}
+
+interface RuleVersionItem {
+  id: string;
+  ruleVersion: number;
+  earnVndPerPoint: number;
+  redeemValueVndPerPoint: number;
+  pointExpiryDays: number;
+  autoHoldEnabled: boolean;
+  changedBy: string;
+  createdAt: string | null;
 }
 
 export default function RuleConfigPage() {
@@ -26,6 +43,12 @@ export default function RuleConfigPage() {
   const [goldThresholdPoints, setGoldThresholdPoints] = useState<number>(2000);
   const [silverMultiplier, setSilverMultiplier] = useState<number>(1.2);
   const [goldMultiplier, setGoldMultiplier] = useState<number>(1.5);
+  const [highSingleIssueThreshold, setHighSingleIssueThreshold] = useState<number>(500);
+  const [highFrequencyLimitPerMin, setHighFrequencyLimitPerMin] = useState<number>(10);
+  const [autoHoldEnabled, setAutoHoldEnabled] = useState<boolean>(false);
+  const [ruleVersion, setRuleVersion] = useState<number>(1);
+  const [versions, setVersions] = useState<RuleVersionItem[]>([]);
+  const [modules, setModules] = useState<ReturnType<typeof normalizeModuleRow>[]>([]);
   const [testAmount, setTestAmount] = useState<number>(100000);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -34,8 +57,12 @@ export default function RuleConfigPage() {
 
   useEffect(() => {
     let active = true;
-    apiFetch<TenantRule>('/api/portal/rules')
-      .then((rule) => {
+    Promise.all([
+      apiFetch<TenantRule>('/api/portal/rules'),
+      apiFetch<RuleVersionItem[]>('/api/portal/rules/versions').catch(() => [] as RuleVersionItem[]),
+      apiFetch<Record<string, unknown>[]>('/api/portal/modules').catch(() => [] as Record<string, unknown>[]),
+    ])
+      .then(([rule, vers, mods]) => {
         if (!active) return;
         setEarnRate(rule.earnVndPerPoint);
         setRedeemRate(rule.redeemValueVndPerPoint);
@@ -44,6 +71,12 @@ export default function RuleConfigPage() {
         setGoldThresholdPoints(rule.goldThresholdPoints ?? 2000);
         setSilverMultiplier(Number(rule.silverMultiplier ?? 1.2));
         setGoldMultiplier(Number(rule.goldMultiplier ?? 1.5));
+        setHighSingleIssueThreshold(rule.highSingleIssueThreshold ?? 500);
+        setHighFrequencyLimitPerMin(rule.highFrequencyLimitPerMin ?? 10);
+        setAutoHoldEnabled(Boolean(rule.autoHoldEnabled));
+        setRuleVersion(rule.ruleVersion ?? 1);
+        setVersions(vers);
+        setModules(mods.map(normalizeModuleRow));
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : 'Không thể tải cấu hình rule');
@@ -74,6 +107,9 @@ export default function RuleConfigPage() {
           goldThresholdPoints,
           silverMultiplier,
           goldMultiplier,
+          highSingleIssueThreshold,
+          highFrequencyLimitPerMin,
+          autoHoldEnabled,
         }),
       });
       setEarnRate(updated.earnVndPerPoint);
@@ -83,7 +119,13 @@ export default function RuleConfigPage() {
       setGoldThresholdPoints(updated.goldThresholdPoints ?? 2000);
       setSilverMultiplier(Number(updated.silverMultiplier ?? 1.2));
       setGoldMultiplier(Number(updated.goldMultiplier ?? 1.5));
-      setSavedMsg('Đã lưu cấu hình rule & hạng thành viên (FR-18) vào PostgreSQL!');
+      setHighSingleIssueThreshold(updated.highSingleIssueThreshold ?? 500);
+      setHighFrequencyLimitPerMin(updated.highFrequencyLimitPerMin ?? 10);
+      setAutoHoldEnabled(Boolean(updated.autoHoldEnabled));
+      setRuleVersion(updated.ruleVersion ?? ruleVersion + 1);
+      const vers = await apiFetch<RuleVersionItem[]>('/api/portal/rules/versions').catch(() => versions);
+      setVersions(vers);
+      setSavedMsg(`Đã lưu cấu hình rule v${updated.ruleVersion ?? ruleVersion + 1} (FR-18 & Anti-Fraud) vào PostgreSQL!`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lưu rule thất bại');
     } finally {
@@ -266,6 +308,52 @@ export default function RuleConfigPage() {
           </div>
         </div>
 
+        <div className="border-t border-slate-200 pt-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-slate-800">4. Ngưỡng Chống Gian lận &amp; Hold trước Commit</h2>
+            <span className="text-xs font-mono text-slate-500">Rule Version: v{ruleVersion}</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Ngưỡng phát hành đơn lẻ (điểm)
+              </label>
+              <input
+                type="number"
+                min={1}
+                disabled={readOnly}
+                value={highSingleIssueThreshold}
+                onChange={(e) => setHighSingleIssueThreshold(Math.max(1, Number(e.target.value)))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Tần suất tối đa / phút
+              </label>
+              <input
+                type="number"
+                min={1}
+                disabled={readOnly}
+                value={highFrequencyLimitPerMin}
+                onChange={(e) => setHighFrequencyLimitPerMin(Math.max(1, Number(e.target.value)))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                required
+              />
+            </div>
+            <label className="flex items-center gap-2 py-2 text-sm text-slate-800">
+              <input
+                type="checkbox"
+                disabled={readOnly}
+                checked={autoHoldEnabled}
+                onChange={(e) => setAutoHoldEnabled(e.target.checked)}
+              />
+              Bật Auto-Hold khi vượt ngưỡng
+            </label>
+          </div>
+        </div>
+
         {!readOnly && (
           <div className="flex justify-end pt-2">
             <button
@@ -278,6 +366,79 @@ export default function RuleConfigPage() {
           </div>
         )}
       </form>
+
+      <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
+        <h2 className="text-lg font-semibold text-slate-800">Lịch sử Phiên bản Rule ({versions.length})</h2>
+        {versions.length === 0 ? (
+          <p className="text-sm text-slate-500">Chưa có bản ghi lịch sử chỉnh sửa rule.</p>
+        ) : (
+          <div className="overflow-x-auto text-xs">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase">
+                  <th className="py-2 px-3">Ver</th>
+                  <th className="py-2 px-3">Earn / Redeem (VND)</th>
+                  <th className="py-2 px-3">Expiry</th>
+                  <th className="py-2 px-3">Auto-Hold</th>
+                  <th className="py-2 px-3">Người sửa</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {versions.map((v) => (
+                  <tr key={v.id}>
+                    <td className="py-2 px-3 font-mono font-semibold">v{v.ruleVersion}</td>
+                    <td className="py-2 px-3">{v.earnVndPerPoint} / {v.redeemValueVndPerPoint}</td>
+                    <td className="py-2 px-3">{v.pointExpiryDays}d</td>
+                    <td className="py-2 px-3">{v.autoHoldEnabled ? 'Bật' : 'Tắt'}</td>
+                    <td className="py-2 px-3">{v.changedBy}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
+        <h2 className="text-lg font-semibold text-slate-800">Module Động của Merchant ({modules.length})</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          {modules.map((m) => {
+            const meta = moduleStatusMeta(m.status);
+            return (
+              <div key={m.moduleCode} className="border border-slate-200 rounded p-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-slate-900">{m.displayName} ({m.moduleCode})</div>
+                  <div className="text-slate-500 mt-0.5">{m.description}</div>
+                </div>
+                <div className="text-right shrink-0 space-y-1">
+                  <div className="font-semibold text-slate-700">{meta.label}</div>
+                  {!readOnly && m.status === 'AVAILABLE' && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setError(null);
+                        try {
+                          await apiFetch(`/api/portal/modules/${encodeURIComponent(m.moduleCode)}/request`, {
+                            method: 'POST',
+                          });
+                          const fresh = await apiFetch<Record<string, unknown>[]>('/api/portal/modules');
+                          setModules(fresh.map(normalizeModuleRow));
+                          setSavedMsg(`Đã gửi yêu cầu kích hoạt module ${m.moduleCode} tới System Admin.`);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Gửi yêu cầu module thất bại.');
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded bg-teal-700 text-white hover:bg-teal-800"
+                    >
+                      Yêu cầu bật
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

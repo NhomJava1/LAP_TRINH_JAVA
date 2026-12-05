@@ -75,3 +75,24 @@ Source: [contracts/octapoint_move/sources/octapoint.move](file:///d:/Y3/java/pro
   - `redeem` (`moveCall` tới `octapoint::redeem`).
   - `readOnChainBalance` (`getObject` với `include: { json: true, content: true }` + BCS fallback).
   - `anchorHash` (`FR-30`: gửi giao dịch `pure` metadata `octapoint-ledger-anchor|v1|count|sha256` kèm zero-transfer xác nhận hash lên Sui Testnet bất biến).
+
+---
+
+## 3. Mở rộng Schema PostgreSQL (`V7` → `V13`)
+
+| Migration | Nội dung chính |
+|---|---|
+| `V7`–`V10` | `credit_lots` (FIFO/hạn điểm theo lot), `campaigns` & `campaign_grants` (ngân sách, cap theo khách/giao dịch, multiplier), `stripe_billing_accounts` / `invoices` / `payments` (`StripeBillingService`), `outbox_events` index tối ưu. |
+| `V11__settlement_leases_and_scoped_reconcile.sql` | Bổ sung `lease_owner`, `lease_expires_at`, `idx_outbox_pending_lease` trên `outbox_events` (multi-worker lease thay `synchronized`); bổ sung `scope_tenant_id`, `package_id`, `network`, `matched_accounts`, `mismatched_accounts`, `account_diffs` trên `reconciliation_reports`. |
+| `V12__fraud_holds_tenant_modules_and_rule_versions.sql` | Bổ sung ngưỡng anti-fraud (`high_single_issue_threshold`, `high_frequency_limit_per_min`, `auto_hold_enabled`, `rule_version`) trên `tenant_rules`; tạo `tenant_rule_versions`, `held_transactions`, `tenant_modules`, `tenant_role_permissions`; thêm `status`, `version` (optimistic lock), `reviewed_by`, `reviewed_at`, `review_reason` trên `anomaly_alerts`. |
+| `V13__oidc_zklogin_audit_evidence_and_offline_sync.sql` | Tạo 6 bảng mới: `user_identity_links`, `oidc_auth_states`, `audit_evidence_bundles` (mã hóa AES-256-GCM + metadata Seal/Walrus + `sui_tx_digest`), `offline_balance_snapshots`, `offline_sync_batches`, `offline_sync_results`. |
+
+---
+
+## 4. Mở rộng Move Smart Contract v3 (`octapoint_move::octapoint`)
+
+Ngoài `AdminCap`, `Balance`, `CreditAccount` và `settle_issue` / `settle_redeem` / `settle_expire`, module `octapoint_move::octapoint` hỗ trợ mô hình policy động theo từng Tenant:
+1. **`TenantCap`**: Capability sở hữu theo từng `tenant_id` kèm cờ `revoked: bool`; chỉ tạo/thu hồi qua `AdminCap` (`create_tenant_cap`, `revoke_tenant_cap`). Mọi hàm policy kiểm tra `TenantCap` hợp lệ và khớp `tenant_id` (`E_TENANT_CAP_REVOKED = 4`, `E_TENANT_MISMATCH = 5`).
+2. **`TenantPolicy`**: Shared object lưu cấu hình on-chain theo tenant (`earn_vnd_per_point`, `redeem_value_vnd_per_point`, `max_single_issue_points`, `point_expiry_days`, ngưỡng & multiplier `SILVER`/`GOLD`, `active: bool`, `version: u64`). Cho phép cập nhật qua `update_tenant_policy` và phát `TenantPolicyUpdatedEvent`.
+3. **Settlement với Policy Guard (`settle_issue_with_policy`, `settle_redeem_with_policy`, `settle_expire_with_policy`)**: Chặn giao dịch nếu `TenantPolicy.active == false` (`E_POLICY_INACTIVE = 6`) hoặc điểm phát hành vượt `max_single_issue_points` (`E_EXCEEDS_MAX_SINGLE_ISSUE = 7`). Signer [sui.ts](file:///d:/Y3/java/project/LAP_TRINH_JAVA/signer/src/sui.ts) tự động đóng gói tối đa `50` thao tác thành **1 Programmable Transaction Block (PTB)** qua `/internal/settlements/batch` và `/internal/tenants/policy`.
+4. **Kiểm thử Move**: `contracts/octapoint_move/tests/octapoint_tests.move` bao gồm **12/12 unit tests PASS** qua Docker Sui CLI.

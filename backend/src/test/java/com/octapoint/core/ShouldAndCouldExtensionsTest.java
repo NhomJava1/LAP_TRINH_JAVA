@@ -200,7 +200,7 @@ class ShouldAndCouldExtensionsTest {
                 .andReturn();
         assertTrue(adminAnomRes.getResponse().getContentAsString().contains("HIGH_SINGLE_ISSUE"));
 
-        // 5. Analytics (FR-19) & Simulated Billing (FR-20)
+        // 5. Analytics (FR-19) & unavailable live billing fails closed (FR-20)
         mockMvc.perform(get("/api/portal/analytics")
                         .header("Authorization", "Bearer " + merchantToken))
                 .andExpect(status().isOk())
@@ -215,17 +215,18 @@ class ShouldAndCouldExtensionsTest {
 
         mockMvc.perform(put("/api/portal/billing/plan")
                         .header("Authorization", "Bearer " + merchantToken)
+                        .header("Idempotency-Key", "billing-plan-growth-test")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"plan\":\"GROWTH\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.plan").value("GROWTH"));
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("BILLING_UNAVAILABLE"));
 
         mockMvc.perform(get("/api/portal/billing")
                         .header("Authorization", "Bearer " + merchantToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.plan").value("GROWTH"))
-                .andExpect(jsonPath("$.baseFeeVnd").value(1490000))
-                .andExpect(jsonPath("$.billingMode").value("SIMULATED"));
+                .andExpect(jsonPath("$.plan").value("STARTER"))
+                .andExpect(jsonPath("$.baseFeeVnd").value(0))
+                .andExpect(jsonPath("$.billingMode").value("UNAVAILABLE"));
 
         // 6. Webhook HMAC delivery & signature verification (FR-28)
         AtomicReference<String> capturedTs = new AtomicReference<>();

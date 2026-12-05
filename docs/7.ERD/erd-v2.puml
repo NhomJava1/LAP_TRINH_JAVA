@@ -136,10 +136,99 @@ note right of ledger_entry
   UPDATE/DELETE are forbidden.
 end note
 
+entity tenant_rule_version {
+  * id : VARCHAR(64) <<PK>>
+  --
+  tenant_id : VARCHAR(64) <<FK>>
+  rule_version : INT
+  auto_hold_enabled : BOOLEAN
+  changed_by : VARCHAR(255)
+  created_at : TIMESTAMPTZ
+}
+
+entity held_transaction {
+  * id : VARCHAR(64) <<PK>>
+  --
+  tenant_id : VARCHAR(64) <<FK>>
+  alert_id : VARCHAR(64)
+  customer_id : VARCHAR(128)
+  operation_type : VARCHAR(16)
+  status : VARCHAR(32)
+}
+
+entity tenant_module {
+  * id : VARCHAR(64) <<PK>>
+  --
+  tenant_id : VARCHAR(64) <<FK>>
+  module_code : VARCHAR(64)
+  status : AVAILABLE | REQUESTED | DEPLOYED | DISABLED
+  sui_policy_object_id : VARCHAR(128), nullable
+}
+
+entity tenant_role_permission {
+  * id : VARCHAR(64) <<PK>>
+  --
+  tenant_id : VARCHAR(64) <<FK>>
+  role_name : VARCHAR(32)
+  permission_code : VARCHAR(64)
+  granted : BOOLEAN
+}
+
+entity user_identity_link {
+  * id : VARCHAR(64) <<PK>>
+  --
+  user_id : VARCHAR(64) <<FK>>
+  provider : VARCHAR(32)
+  subject : VARCHAR(255)
+  sui_address : VARCHAR(128), nullable
+}
+
+entity audit_evidence_bundle {
+  * id : VARCHAR(64) <<PK>>
+  --
+  tenant_id : VARCHAR(64), nullable
+  manifest_sha256 : VARCHAR(64)
+  walrus_blob_id : VARCHAR(128), nullable
+  sui_tx_digest : VARCHAR(128), nullable
+  encryption_algorithm : VARCHAR(32)
+  encryption_mode : VARCHAR(32)
+}
+
+entity offline_balance_snapshot {
+  * id : VARCHAR(64) <<PK>>
+  --
+  tenant_id : VARCHAR(64) <<FK>>
+  customer_id : VARCHAR(128)
+  device_id : VARCHAR(128)
+  spendable_balance : BIGINT
+  offline_spend_cap : BIGINT
+  expires_at : TIMESTAMPTZ
+  signature_hex : VARCHAR(128)
+}
+
+entity offline_sync_batch {
+  * id : VARCHAR(64) <<PK>>
+  --
+  tenant_id : VARCHAR(64) <<FK>>
+  device_id : VARCHAR(128)
+  snapshot_id : VARCHAR(64)
+  accepted_count : INT
+  rejected_count : INT
+  conflict_count : INT
+}
+
+tenant ||--o{ tenant_rule_version : tenant_id
+tenant ||--o{ held_transaction : tenant_id
+tenant ||--o{ tenant_module : tenant_id
+tenant ||--o{ tenant_role_permission : tenant_id
+app_user ||--o{ user_identity_link : user_id
+tenant |o--o{ audit_evidence_bundle : tenant_id
+tenant ||--o{ offline_balance_snapshot : tenant_id
+tenant ||--o{ offline_sync_batch : tenant_id
+
 note right of outbox_event
-  Worker preserves chain_seq order
-  per tenant/customer.
-  FAILED blocks later events
-  for that customer queue.
+  Worker uses DB lease_owner/lease_expires_at,
+  preserves chain_seq order per tenant/customer,
+  and batches PTB settlements up to 50 ops.
 end note
 @enduml

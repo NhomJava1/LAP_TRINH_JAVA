@@ -1,7 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { collectPanelResults } from '@/features/settings/panels.mjs';
 
 interface WebhookConfig {
   webhookUrl: string | null;
@@ -27,16 +29,12 @@ interface StaffItem {
   createdAt: string | null;
 }
 
-interface BillingInfo {
-  plan: 'STARTER' | 'GROWTH' | 'ENTERPRISE';
-  gasQuotaMist: number | null;
-  gasUsedMist: number | null;
-  monthlyTransactions: number;
-  baseFeeVnd: number;
-  usageFeeVnd: number;
-  totalInvoiceVnd: number;
-  invoicePeriod: string;
-  billingMode: string;
+interface IdentityLinkItem {
+  id: string;
+  provider: string;
+  email: string | null;
+  suiAddress: string | null;
+  lastLoginAt: string | null;
 }
 
 export default function MerchantSettingsPage() {
@@ -46,48 +44,58 @@ export default function MerchantSettingsPage() {
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
 
   const [staff, setStaff] = useState<StaffItem[]>([]);
+  const [identities, setIdentities] = useState<IdentityLinkItem[]>([]);
   const [staffName, setStaffName] = useState('');
   const [staffEmail, setStaffEmail] = useState('');
   const [staffPassword, setStaffPassword] = useState('');
 
-  const [billing, setBilling] = useState<BillingInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [panelErrors, setPanelErrors] = useState<{ webhook: string | null; deliveries: string | null; staff: string | null }>({ webhook: null, deliveries: null, staff: null });
+
+  const applyPanelResults = (results: Awaited<ReturnType<typeof collectPanelResults>>) => {
+    if (results.webhook.value) {
+      setWebhookUrl(results.webhook.value.webhookUrl ?? '');
+      setHasSecret(results.webhook.value.hasSecret);
+    }
+    if (results.deliveries.value) setDeliveries(results.deliveries.value);
+    if (results.staff.value) setStaff(results.staff.value);
+    setPanelErrors({
+      webhook: results.webhook.error ? 'Không tải được cấu hình webhook.' : null,
+      deliveries: results.deliveries.error ? 'Không tải được lịch sử gửi webhook.' : null,
+      staff: results.staff.error ? 'Không tải được danh sách nhân viên.' : null,
+    });
+  };
 
   const refreshAll = async () => {
-    const [wh, deliv, stf, bill] = await Promise.all([
-      apiFetch<WebhookConfig>('/api/portal/webhook'),
-      apiFetch<WebhookDelivery[]>('/api/portal/webhook/deliveries'),
-      apiFetch<StaffItem[]>('/api/portal/staff'),
-      apiFetch<BillingInfo>('/api/portal/billing'),
+    const [results, idRes] = await Promise.all([
+      collectPanelResults({
+        webhook: apiFetch<WebhookConfig>('/api/portal/webhook'),
+        deliveries: apiFetch<WebhookDelivery[]>('/api/portal/webhook/deliveries'),
+        staff: apiFetch<StaffItem[]>('/api/portal/staff'),
+      }),
+      apiFetch<IdentityLinkItem[]>('/api/portal/identities').catch(() => [] as IdentityLinkItem[]),
     ]);
-    setWebhookUrl(wh.webhookUrl ?? '');
-    setHasSecret(wh.hasSecret);
-    setDeliveries(deliv);
-    setStaff(stf);
-    setBilling(bill);
+    applyPanelResults(results);
+    setIdentities(idRes);
   };
 
   useEffect(() => {
     let active = true;
     Promise.all([
-      apiFetch<WebhookConfig>('/api/portal/webhook'),
-      apiFetch<WebhookDelivery[]>('/api/portal/webhook/deliveries'),
-      apiFetch<StaffItem[]>('/api/portal/staff'),
-      apiFetch<BillingInfo>('/api/portal/billing'),
+      collectPanelResults({
+        webhook: apiFetch<WebhookConfig>('/api/portal/webhook'),
+        deliveries: apiFetch<WebhookDelivery[]>('/api/portal/webhook/deliveries'),
+        staff: apiFetch<StaffItem[]>('/api/portal/staff'),
+      }),
+      apiFetch<IdentityLinkItem[]>('/api/portal/identities').catch(() => [] as IdentityLinkItem[]),
     ])
-      .then(([wh, deliv, stf, bill]) => {
+      .then(([results, idRes]) => {
         if (!active) return;
-        setWebhookUrl(wh.webhookUrl ?? '');
-        setHasSecret(wh.hasSecret);
-        setDeliveries(deliv);
-        setStaff(stf);
-        setBilling(bill);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải cấu hình Merchant');
+        applyPanelResults(results);
+        setIdentities(idRes);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -154,33 +162,18 @@ export default function MerchantSettingsPage() {
     }
   };
 
-  const handleChangePlan = async (plan: 'STARTER' | 'GROWTH' | 'ENTERPRISE') => {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      await apiFetch('/api/portal/billing/plan', {
-        method: 'PUT',
-        body: JSON.stringify({ plan }),
-      });
-      await refreshAll();
-      setMessage(`Đã chuyển sang gói ${plan} (Simulated Billing).`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Đổi gói dịch vụ thất bại');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (loading) return <div className="text-slate-500">Đang tải cài đặt Merchant...</div>;
 
   return (
     <div className="max-w-5xl mx-auto space-y-8">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Cài đặt Webhook, Nhân viên (RBAC) &amp; Hóa đơn SaaS</h1>
+        <h1 className="text-2xl font-bold text-slate-900">Webhook và nhân viên</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Quản lý Webhook thông báo Settlement (FR-28), tài khoản STAFF chỉ đọc (FR-31) và gói thuê bao (FR-20).
+          Quản lý thông báo giao dịch và tài khoản STAFF chỉ đọc.
         </p>
+        <Link href="/merchant/billing" className="mt-3 inline-flex rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50">
+          Quản lý gói dịch vụ và hóa đơn
+        </Link>
       </div>
 
       {message && (
@@ -194,53 +187,10 @@ export default function MerchantSettingsPage() {
         </div>
       )}
 
-      {/* Billing & Gas Quota (FR-20) */}
-      {billing && (
-        <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-semibold text-slate-800">1. Gói cước SaaS &amp; Hóa đơn Tạm tính ({billing.invoicePeriod})</h2>
-              <p className="text-xs text-slate-500">Mode: {billing.billingMode} • Gas đã dùng: {(billing.gasUsedMist ?? 0).toLocaleString()} / {(billing.gasQuotaMist ?? 0).toLocaleString()} MIST</p>
-            </div>
-            <div className="flex gap-2">
-              {(['STARTER', 'GROWTH', 'ENTERPRISE'] as const).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleChangePlan(p)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
-                    billing.plan === p
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 text-sm">
-            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-              <div className="text-xs text-slate-500">Phí cố định ({billing.plan})</div>
-              <div className="text-lg font-bold text-slate-900 mt-1">{billing.baseFeeVnd.toLocaleString('vi-VN')} VND</div>
-            </div>
-            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-              <div className="text-xs text-slate-500">Phí giao dịch ({billing.monthlyTransactions} tx × 500đ)</div>
-              <div className="text-lg font-bold text-slate-900 mt-1">{billing.usageFeeVnd.toLocaleString('vi-VN')} VND</div>
-            </div>
-            <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
-              <div className="text-xs text-blue-700 font-medium">Tổng hóa đơn kỳ {billing.invoicePeriod}</div>
-              <div className="text-lg font-bold text-blue-900 mt-1">{billing.totalInvoiceVnd.toLocaleString('vi-VN')} VND</div>
-            </div>
-          </div>
-        </section>
-      )}
-
       {/* Webhook (FR-28) */}
       <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
-        <h2 className="text-lg font-semibold text-slate-800">2. Webhook Thông báo Settlement (FR-28 HMAC-SHA256)</h2>
+        <h2 className="text-lg font-semibold text-slate-800">1. Webhook Thông báo Settlement</h2>
+        {panelErrors.webhook && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{panelErrors.webhook}</p>}
         <form onSubmit={handleSaveWebhook} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
           <div className="md:col-span-2">
             <label className="block text-xs font-medium text-slate-600 mb-1">Webhook Endpoint URL</label>
@@ -283,6 +233,7 @@ export default function MerchantSettingsPage() {
           </div>
         </form>
 
+        {panelErrors.deliveries && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{panelErrors.deliveries}</p>}
         {deliveries.length > 0 && (
           <div className="overflow-x-auto pt-2">
             <table className="w-full text-left text-xs">
@@ -315,7 +266,8 @@ export default function MerchantSettingsPage() {
 
       {/* Staff RBAC (FR-31) */}
       <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
-        <h2 className="text-lg font-semibold text-slate-800">3. Tài khoản Nhân viên / STAFF Read-Only (FR-31)</h2>
+        <h2 className="text-lg font-semibold text-slate-800">2. Tài khoản nhân viên (STAFF chỉ đọc)</h2>
+        {panelErrors.staff && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{panelErrors.staff}</p>}
         <form onSubmit={handleCreateStaff} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Họ tên</label>
@@ -364,6 +316,7 @@ export default function MerchantSettingsPage() {
               <th className="p-3 font-semibold">Tên</th>
               <th className="p-3 font-semibold">Email</th>
               <th className="p-3 font-semibold">Vai trò</th>
+              <th className="p-3 font-semibold text-right">Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -376,10 +329,77 @@ export default function MerchantSettingsPage() {
                     {u.role}
                   </span>
                 </td>
+                <td className="p-3 text-right">
+                  {u.role === 'STAFF' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        setError(null);
+                        try {
+                          await apiFetch(`/api/portal/staff/${encodeURIComponent(u.id)}`, { method: 'DELETE' });
+                          setMessage(`Đã vô hiệu hóa tài khoản ${u.email}.`);
+                          await refreshAll();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Xóa STAFF thất bại.');
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded border border-red-300 text-red-700 text-xs hover:bg-red-50 disabled:opacity-50"
+                    >
+                      Thu hồi
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </section>
+
+      {/* Linked OIDC / zkLogin Identities */}
+      <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
+        <h2 className="text-lg font-semibold text-slate-800">3. Danh tính OIDC / Enoki zkLogin Đã Liên kết</h2>
+        {identities.length === 0 ? (
+          <p className="text-sm text-slate-500">Chưa có danh tính Google / zkLogin nào được liên kết.</p>
+        ) : (
+          <div className="space-y-2 text-xs">
+            {identities.map((id) => (
+              <div key={id.id} className="flex items-center justify-between border border-slate-200 rounded p-3">
+                <div>
+                  <div className="font-semibold text-slate-900">
+                    {id.provider} · {id.email ?? '-'}
+                  </div>
+                  <div className="font-mono text-slate-500">
+                    Sui Address: {id.suiAddress ?? 'Chưa derive qua Enoki'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setError(null);
+                    try {
+                      await apiFetch(`/api/portal/identities/${encodeURIComponent(id.id)}`, { method: 'DELETE' });
+                      setMessage('Đã hủy liên kết danh tính OIDC.');
+                      await refreshAll();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Hủy liên kết thất bại.');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded border border-slate-300 text-slate-700 hover:bg-slate-50"
+                >
+                  Hủy liên kết
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

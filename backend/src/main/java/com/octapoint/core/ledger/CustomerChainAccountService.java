@@ -60,7 +60,8 @@ public class CustomerChainAccountService {
             long points = pointsFromPayload(event.getPayload());
             if ("ISSUE".equalsIgnoreCase(event.getEventType())) {
                 balance = balance.add(BigInteger.valueOf(points));
-            } else if ("REDEEM".equalsIgnoreCase(event.getEventType())) {
+            } else if ("REDEEM".equalsIgnoreCase(event.getEventType())
+                    || "EXPIRE".equalsIgnoreCase(event.getEventType())) {
                 balance = balance.subtract(BigInteger.valueOf(points));
             }
             if (event.getChainSeq() != null) {

@@ -3,6 +3,9 @@ package com.octapoint.core.ledger;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.octapoint.core.anomaly.AnomalyService;
+import com.octapoint.core.anomaly.HeldTransaction;
+import com.octapoint.core.campaign.CampaignEvaluation;
+import com.octapoint.core.campaign.CampaignService;
 import com.octapoint.core.metrics.OctaPointMetrics;
 import com.octapoint.core.outbox.OutboxEvent;
 import com.octapoint.core.outbox.OutboxEventRepository;
@@ -12,7 +15,12 @@ import com.octapoint.core.tenant.Tenant;
 import com.octapoint.core.tenant.TenantRule;
 import com.octapoint.core.tenant.TenantService;
 import com.octapoint.core.tenant.TenantStatus;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -22,6 +30,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +50,9 @@ public class LedgerService {
     private final LedgerEntryRepository ledgerEntryRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
+    private final CreditLotService creditLotService;
+    private final BalanceCacheService balanceCacheService;
+    private final CampaignService campaignService;
     private final TenantService tenantService;
     private final AnomalyService anomalyService;
     private final OctaPointMetrics metrics;
@@ -54,6 +66,9 @@ public class LedgerService {
             LedgerEntryRepository ledgerEntryRepository,
             OutboxEventRepository outboxEventRepository,
             IdempotencyRecordRepository idempotencyRecordRepository,
+            CreditLotService creditLotService,
+            BalanceCacheService balanceCacheService,
+            CampaignService campaignService,
             TenantService tenantService,
             AnomalyService anomalyService,
             OctaPointMetrics metrics,
@@ -65,6 +80,9 @@ public class LedgerService {
         this.ledgerEntryRepository = ledgerEntryRepository;
         this.outboxEventRepository = outboxEventRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
+        this.creditLotService = creditLotService;
+        this.balanceCacheService = balanceCacheService;
+        this.campaignService = campaignService;
         this.tenantService = tenantService;
         this.anomalyService = anomalyService;
         this.metrics = metrics;
@@ -80,6 +98,27 @@ public class LedgerService {
             Long amountVnd,
             String idempotencyKey,
             String actor) {
+        return issueInternal(tenantId, customerId, orderId, amountVnd, idempotencyKey, actor, false);
+    }
+
+    public Map<String, Object> issueBypassHold(
+            String tenantId,
+            String customerId,
+            String orderId,
+            Long amountVnd,
+            String idempotencyKey,
+            String actor) {
+        return issueInternal(tenantId, customerId, orderId, amountVnd, idempotencyKey, actor, true);
+    }
+
+    private Map<String, Object> issueInternal(
+            String tenantId,
+            String customerId,
+            String orderId,
+            Long amountVnd,
+            String idempotencyKey,
+            String actor,
+            boolean bypassHold) {
         if (customerId == null || customerId.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_CUSTOMER_ID", "customerId is required");
         }
@@ -95,6 +134,8 @@ public class LedgerService {
         String cleanOrderId = normalizeOrderId(orderId);
         String scopedIdemKey = tenant.getId() + ":ISSUE:" + idempotencyKey.trim();
         String requestHash = HmacCodec.sha256Hex("ISSUE|" + cleanCustomerId + "|" + cleanOrderId + "|" + amountVnd);
+
+        creditLotService.expireDueForCustomer(tenant.getId(), cleanCustomerId);
 
         String compositeId = compositeCustomerId(tenant.getId(), cleanCustomerId);
 
@@ -122,6 +163,36 @@ public class LedgerService {
             BigDecimal multiplier = resolveMultiplier(tier, rule);
             long points = Math.max(1L, BigDecimal.valueOf(basePoints).multiply(multiplier).longValue());
 
+            if (!bypassHold) {
+                Optional<HeldTransaction> heldOpt = anomalyService.evaluatePreCommitHold(
+                        rule, tenant.getId(), cleanCustomerId, "ISSUE", cleanOrderId,
+                        amountVnd, points, scopedIdemKey, requestHash);
+                if (heldOpt.isPresent()) {
+                    HeldTransaction held = heldOpt.get();
+                    Map<String, Object> heldResponse = new LinkedHashMap<>();
+                    heldResponse.put("transactionId", held.getId());
+                    heldResponse.put("holdId", held.getId());
+                    heldResponse.put("alertId", held.getAlertId());
+                    heldResponse.put("customerId", cleanCustomerId);
+                    heldResponse.put("orderId", cleanOrderId);
+                    heldResponse.put("amountVnd", amountVnd);
+                    heldResponse.put("pointsPending", points);
+                    heldResponse.put("balance", customer.getBalance());
+                    heldResponse.put("chainSeq", customer.getChainSeq());
+                    heldResponse.put("status", "HELD");
+                    heldResponse.put("settlementStatus", "HELD");
+                    heldResponse.put("createdAt", Instant.now().toString());
+                    saveIdempotencyRecord(scopedIdemKey, tenant.getId(), requestHash, heldResponse, HttpStatus.OK.value());
+                    return new IssueTxOutcome(heldResponse, false);
+                }
+            }
+
+            String txId = "tx_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+            CampaignEvaluation campaignEvaluation = campaignService.evaluateAndReserve(
+                    tenant.getId(), cleanCustomerId, amountVnd, points, txId, scopedIdemKey, Instant.now());
+            long campaignBonusPoints = campaignEvaluation.bonusPoints();
+            points = Math.addExact(points, campaignBonusPoints);
+
             long nextSeq = customer.getChainSeq() + 1;
             long newBalance = customer.getBalance() + points;
             customer.setChainSeq(nextSeq);
@@ -132,7 +203,6 @@ public class LedgerService {
             Instant expiresAt = Instant.now().plus(Duration.ofDays(
                     rule.getPointExpiryDays() != null ? rule.getPointExpiryDays() : 365));
 
-            String txId = "tx_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
             LedgerEntry entry = new LedgerEntry();
             entry.setId(txId);
             entry.setTenantId(tenant.getId());
@@ -144,7 +214,8 @@ public class LedgerService {
             entry.setChainSeq(nextSeq);
             entry.setAppliedTier(tier);
             entry.setExpiresAt(expiresAt);
-            ledgerEntryRepository.save(entry);
+            ledgerEntryRepository.saveAndFlush(entry);
+            creditLotService.createIssuedLot(entry);
 
             String eventId = "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
             OutboxEvent outbox = new OutboxEvent();
@@ -165,6 +236,7 @@ public class LedgerService {
                     "customerId", cleanCustomerId,
                     "orderId", cleanOrderId,
                     "points", points,
+                    "campaignBonusPoints", campaignBonusPoints,
                     "chainSeq", nextSeq
             )));
             outboxEventRepository.save(outbox);
@@ -176,6 +248,10 @@ public class LedgerService {
             response.put("orderId", cleanOrderId);
             response.put("amountVnd", amountVnd);
             response.put("pointsIssued", points);
+            response.put("campaignBonusPoints", campaignBonusPoints);
+            response.put("campaignsApplied", campaignEvaluation.grants().stream()
+                    .filter(grant -> grant.getBonusPoints() > 0)
+                    .map(grant -> grant.getCampaignId()).toList());
             response.put("tier", tier);
             response.put("expiresAt", expiresAt.toString());
             response.put("balance", newBalance);
@@ -189,11 +265,14 @@ public class LedgerService {
             return new IssueTxOutcome(response, false);
         });
 
-        if (outcome != null && !outcome.fromIdempotency()) {
+        if (outcome != null && !outcome.fromIdempotency() && !"HELD".equals(outcome.response().get("status"))) {
+            balanceCacheService.evict(tenant.getId(), cleanCustomerId);
             metrics.recordIssue();
             long pts = ((Number) outcome.response().get("pointsIssued")).longValue();
             String txId = String.valueOf(outcome.response().get("transactionId"));
-            anomalyService.evaluateTransaction(tenant.getId(), cleanCustomerId, txId, "ISSUE", pts);
+            if (!bypassHold) {
+                anomalyService.evaluateTransaction(tenant.getId(), cleanCustomerId, txId, "ISSUE", pts);
+            }
         }
         return outcome != null ? outcome.response() : Map.of();
     }
@@ -205,6 +284,27 @@ public class LedgerService {
             Long pointsToRedeem,
             String idempotencyKey,
             String actor) {
+        return redeemInternal(tenantId, customerId, orderId, pointsToRedeem, idempotencyKey, actor, false);
+    }
+
+    public Map<String, Object> redeemBypassHold(
+            String tenantId,
+            String customerId,
+            String orderId,
+            Long pointsToRedeem,
+            String idempotencyKey,
+            String actor) {
+        return redeemInternal(tenantId, customerId, orderId, pointsToRedeem, idempotencyKey, actor, true);
+    }
+
+    private Map<String, Object> redeemInternal(
+            String tenantId,
+            String customerId,
+            String orderId,
+            Long pointsToRedeem,
+            String idempotencyKey,
+            String actor,
+            boolean bypassHold) {
         if (customerId == null || customerId.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_CUSTOMER_ID", "customerId is required");
         }
@@ -221,12 +321,18 @@ public class LedgerService {
         String scopedIdemKey = tenant.getId() + ":REDEEM:" + idempotencyKey.trim();
         String requestHash = HmacCodec.sha256Hex("REDEEM|" + cleanCustomerId + "|" + cleanOrderId + "|" + pointsToRedeem);
 
+        // Commit expiry debits independently so an insufficient redemption cannot roll them back.
+        creditLotService.expireDueForCustomer(tenant.getId(), cleanCustomerId);
+
         IssueTxOutcome outcome = transactionTemplate.execute(status -> redeemInTx(
-                tenant, cleanCustomerId, cleanOrderId, pointsToRedeem, scopedIdemKey, requestHash));
-        if (outcome != null && !outcome.fromIdempotency()) {
+                tenant, cleanCustomerId, cleanOrderId, pointsToRedeem, scopedIdemKey, requestHash, bypassHold));
+        if (outcome != null && !outcome.fromIdempotency() && !"HELD".equals(outcome.response().get("status"))) {
+            balanceCacheService.evict(tenant.getId(), cleanCustomerId);
             metrics.recordRedeem();
             String txId = String.valueOf(outcome.response().get("transactionId"));
-            anomalyService.evaluateTransaction(tenant.getId(), cleanCustomerId, txId, "REDEEM", pointsToRedeem);
+            if (!bypassHold) {
+                anomalyService.evaluateTransaction(tenant.getId(), cleanCustomerId, txId, "REDEEM", pointsToRedeem);
+            }
         }
         return outcome != null ? outcome.response() : Map.of();
     }
@@ -237,7 +343,8 @@ public class LedgerService {
             String cleanOrderId,
             Long pointsToRedeem,
             String scopedIdemKey,
-            String requestHash) {
+            String requestHash,
+            boolean bypassHold) {
         Optional<IdempotencyRecord> existingIdem = idempotencyRecordRepository.findById(scopedIdemKey);
         if (existingIdem.isPresent()) {
             return new IssueTxOutcome(handleExistingIdempotency(existingIdem.get(), requestHash), true);
@@ -245,15 +352,39 @@ public class LedgerService {
 
         String compositeId = compositeCustomerId(tenant.getId(), cleanCustomerId);
         Optional<Customer> customerOpt = customerRepository.findByIdForUpdate(compositeId);
-        if (customerOpt.isEmpty() || customerOpt.get().getBalance() < pointsToRedeem) {
-            long currentBalance = customerOpt.map(Customer::getBalance).orElse(0L);
+        long spendableBalance = creditLotService.spendableBalance(tenant.getId(), cleanCustomerId, Instant.now());
+        if (customerOpt.isEmpty() || spendableBalance < pointsToRedeem) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY.value(), "INSUFFICIENT_BALANCE",
-                    "Insufficient credit balance (available=" + currentBalance + ", requested=" + pointsToRedeem + ")");
+                    "Insufficient credit balance (available=" + spendableBalance + ", requested=" + pointsToRedeem + ")");
         }
 
         Customer customer = customerOpt.get();
+        if (!bypassHold) {
+            TenantRule rule = tenantService.getOrCreateRule(tenant.getId());
+            Optional<HeldTransaction> heldOpt = anomalyService.evaluatePreCommitHold(
+                    rule, tenant.getId(), cleanCustomerId, "REDEEM", cleanOrderId,
+                    null, pointsToRedeem, scopedIdemKey, requestHash);
+            if (heldOpt.isPresent()) {
+                HeldTransaction held = heldOpt.get();
+                Map<String, Object> heldResponse = new LinkedHashMap<>();
+                heldResponse.put("transactionId", held.getId());
+                heldResponse.put("holdId", held.getId());
+                heldResponse.put("alertId", held.getAlertId());
+                heldResponse.put("customerId", cleanCustomerId);
+                heldResponse.put("orderId", cleanOrderId);
+                heldResponse.put("pointsPending", pointsToRedeem);
+                heldResponse.put("balance", spendableBalance);
+                heldResponse.put("chainSeq", customer.getChainSeq());
+                heldResponse.put("status", "HELD");
+                heldResponse.put("settlementStatus", "HELD");
+                heldResponse.put("createdAt", Instant.now().toString());
+                saveIdempotencyRecord(scopedIdemKey, tenant.getId(), requestHash, heldResponse, HttpStatus.OK.value());
+                return new IssueTxOutcome(heldResponse, false);
+            }
+        }
+
         long nextSeq = customer.getChainSeq() + 1;
-        long remainingBalance = customer.getBalance() - pointsToRedeem;
+        long remainingBalance = spendableBalance - pointsToRedeem;
         customer.setChainSeq(nextSeq);
         customer.setBalance(remainingBalance);
         customerRepository.save(customer);
@@ -267,7 +398,8 @@ public class LedgerService {
         entry.setAmount(BigDecimal.valueOf(pointsToRedeem));
         entry.setReferenceId(cleanOrderId);
         entry.setChainSeq(nextSeq);
-        ledgerEntryRepository.save(entry);
+        ledgerEntryRepository.saveAndFlush(entry);
+        creditLotService.allocateRedemption(tenant.getId(), cleanCustomerId, txId, pointsToRedeem, Instant.now());
 
         String eventId = "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         OutboxEvent outbox = new OutboxEvent();
@@ -315,8 +447,15 @@ public class LedgerService {
             throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_CUSTOMER_ID", "customerId is required");
         }
         String cleanCustomerId = customerId.trim();
+        Optional<Map<String, Object>> cached = balanceCacheService.get(tenantId, cleanCustomerId);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+
+        Instant now = Instant.now();
         Optional<Customer> customerOpt = customerRepository.findById(compositeCustomerId(tenantId, cleanCustomerId));
-        long balance = customerOpt.map(Customer::getBalance).orElse(0L);
+        long balance = customerOpt.map(ignored ->
+                creditLotService.spendableBalance(tenantId, cleanCustomerId, now)).orElse(0L);
         long lifetime = customerOpt.map(c -> c.getLifetimeEarnedPoints() != null ? c.getLifetimeEarnedPoints() : 0L).orElse(0L);
         long chainSeq = customerOpt.map(Customer::getChainSeq).orElse(-1L);
         TenantRule rule = tenantService.getOrCreateRule(tenantId);
@@ -338,12 +477,18 @@ public class LedgerService {
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("customerId", cleanCustomerId);
         res.put("balance", balance);
+        res.put("spendableBalance", balance);
         res.put("lifetimeEarnedPoints", lifetime);
         res.put("tier", tier);
         res.put("chainSeq", chainSeq);
         res.put("settlementStatus", latestSettlementStatus);
         res.put("settlementMode", latestMode);
         res.put("txDigest", latestDigest);
+
+        Instant nearestExpiry = customerOpt.isPresent()
+                ? creditLotService.nearestExpiry(tenantId, cleanCustomerId, now)
+                : null;
+        balanceCacheService.put(tenantId, cleanCustomerId, res, nearestExpiry);
         return res;
     }
 
@@ -351,11 +496,69 @@ public class LedgerService {
         List<LedgerEntry> entries = (customerId != null && !customerId.isBlank())
                 ? ledgerEntryRepository.findTop100ByTenantIdAndCustomerIdOrderByCreatedAtDesc(tenantId, customerId.trim())
                 : ledgerEntryRepository.findTop100ByTenantIdOrderByCreatedAtDesc(tenantId);
+        return mapHistoryEntries(entries);
+    }
 
+    public Map<String, Object> getHistoryPage(
+            String tenantId,
+            String customerId,
+            String type,
+            Instant from,
+            Instant to,
+            int page,
+            int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(100, size));
+        Specification<LedgerEntry> spec = buildHistorySpec(tenantId, customerId, type, from, to);
+        Page<LedgerEntry> pageResult = ledgerEntryRepository.findAll(
+                spec, PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt")));
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", mapHistoryEntries(pageResult.getContent()));
+        out.put("page", safePage);
+        out.put("size", safeSize);
+        out.put("totalElements", pageResult.getTotalElements());
+        out.put("totalPages", pageResult.getTotalPages());
+        out.put("hasNext", pageResult.hasNext());
+        return out;
+    }
+
+    public List<Map<String, Object>> getHistoryForExport(
+            String tenantId,
+            String customerId,
+            String type,
+            Instant from,
+            Instant to) {
+        Specification<LedgerEntry> spec = buildHistorySpec(tenantId, customerId, type, from, to);
+        List<LedgerEntry> entries = ledgerEntryRepository.findAll(spec, Sort.by(Sort.Direction.DESC, "createdAt"));
+        return mapHistoryEntries(entries);
+    }
+
+    private Specification<LedgerEntry> buildHistorySpec(
+            String tenantId, String customerId, String type, Instant from, Instant to) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("tenantId"), tenantId));
+            if (customerId != null && !customerId.isBlank()) {
+                predicates.add(cb.equal(root.get("customerId"), customerId.trim()));
+            }
+            if (type != null && !type.isBlank()) {
+                predicates.add(cb.equal(root.get("type"), type.trim().toUpperCase()));
+            }
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), from));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("createdAt"), to));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+    }
+
+    private List<Map<String, Object>> mapHistoryEntries(List<LedgerEntry> entries) {
         if (entries.isEmpty()) {
             return List.of();
         }
-
         List<String> txIds = entries.stream().map(LedgerEntry::getId).toList();
         Map<String, OutboxEvent> outboxByTxId = outboxEventRepository.findByAggregateIdIn(txIds).stream()
                 .collect(Collectors.toMap(OutboxEvent::getAggregateId, e -> e, (a, b) -> a));
@@ -389,7 +592,8 @@ public class LedgerService {
             long lifetime = c.getLifetimeEarnedPoints() != null ? c.getLifetimeEarnedPoints() : 0L;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("customerId", c.getExternalCustomerId() != null ? c.getExternalCustomerId() : c.getId());
-            row.put("balance", c.getBalance());
+            row.put("balance", creditLotService.spendableBalance(tenantId,
+                    c.getExternalCustomerId() != null ? c.getExternalCustomerId() : c.getId(), Instant.now()));
             row.put("lifetimeEarnedPoints", lifetime);
             row.put("tier", resolveTier(lifetime, rule));
             row.put("chainSeq", c.getChainSeq());
@@ -408,6 +612,7 @@ public class LedgerService {
         stats.put("totalCustomers", customers.getTotalCustomers());
         stats.put("totalIssuedPoints", ledger.getTotalIssuedPoints().longValue());
         stats.put("totalRedeemedPoints", ledger.getTotalRedeemedPoints().longValue());
+        stats.put("totalExpiredPoints", ledger.getTotalExpiredPoints().longValue());
         stats.put("pendingSettlements", settlements.getPendingSettlements());
         stats.put("settledSettlements", settlements.getSettledSettlements());
         stats.put("failedSettlements", settlements.getFailedSettlements());
@@ -425,12 +630,15 @@ public class LedgerService {
     public Map<String, Object> getGlobalAnalytics() {
         List<LedgerEntry> entries = ledgerEntryRepository.findAllByOrderByCreatedAtAsc();
         List<Customer> customers = customerRepository.findAll();
-        return computeAnalytics(entries, customers);
+        Map<String, Object> res = computeAnalytics(entries, customers);
+        res.put("activeMerchantsCount", tenantService.countByStatus(TenantStatus.APPROVED));
+        return res;
     }
 
     private Map<String, Object> computeAnalytics(List<LedgerEntry> entries, List<Customer> customers) {
         long issuedPts = 0L;
         long redeemedPts = 0L;
+        long expiredPts = 0L;
         long issueTxCount = 0L;
         long redeemTxCount = 0L;
 
@@ -438,8 +646,8 @@ public class LedgerService {
         for (LedgerEntry entry : entries) {
             long pts = entry.getAmount() != null ? entry.getAmount().longValue() : 0L;
             String day = entry.getCreatedAt() != null ? DAY_FMT.format(entry.getCreatedAt()) : DAY_FMT.format(Instant.now());
-            long[] bucket = byDay.computeIfAbsent(day, k -> new long[3]); // [issued, redeemed, count]
-            bucket[2]++;
+            long[] bucket = byDay.computeIfAbsent(day, k -> new long[4]); // [issued, redeemed, expired, count]
+            bucket[3]++;
             if ("ISSUE".equals(entry.getType())) {
                 issuedPts += pts;
                 issueTxCount++;
@@ -448,17 +656,25 @@ public class LedgerService {
                 redeemedPts += pts;
                 redeemTxCount++;
                 bucket[1] += pts;
+            } else if ("EXPIRE".equals(entry.getType())) {
+                expiredPts += pts;
+                bucket[2] += pts;
             }
         }
 
         double redemptionRate = issuedPts > 0 ? Math.round((redeemedPts * 10000.0) / issuedPts) / 100.0 : 0.0;
 
         List<Map<String, Object>> daily = byDay.entrySet().stream().map(e -> {
+            long dayIssued = e.getValue()[0];
+            long dayRedeemed = e.getValue()[1];
+            double dayVelocity = dayIssued > 0 ? Math.round((dayRedeemed * 10000.0) / dayIssued) / 100.0 : 0.0;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("date", e.getKey());
-            row.put("issuedPoints", e.getValue()[0]);
-            row.put("redeemedPoints", e.getValue()[1]);
-            row.put("transactionCount", e.getValue()[2]);
+            row.put("issuedPoints", dayIssued);
+            row.put("redeemedPoints", dayRedeemed);
+            row.put("expiredPoints", e.getValue()[2]);
+            row.put("transactionCount", e.getValue()[3]);
+            row.put("redemptionVelocityPercent", dayVelocity);
             return row;
         }).toList();
 
@@ -480,6 +696,7 @@ public class LedgerService {
         res.put("redeemTransactions", redeemTxCount);
         res.put("totalIssuedPoints", issuedPts);
         res.put("totalRedeemedPoints", redeemedPts);
+        res.put("totalExpiredPoints", expiredPts);
         res.put("redemptionRatePercent", redemptionRate);
         res.put("daily", daily);
         res.put("topCustomers", topCustomers);

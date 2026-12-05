@@ -205,6 +205,33 @@ export function buildSettleRedeemTx(
   return transaction;
 }
 
+export function buildSettleExpireTx(
+  accountObjectId: string,
+  amount: bigint,
+  expectedSeq: bigint,
+  eventId: string,
+  cfg: SuiTxConfig = config,
+): Transaction {
+  if (!accountObjectId || !accountObjectId.trim()) throw new Error('accountObjectId is required');
+  if (amount <= 0n) throw new Error('amount must be positive');
+  if (expectedSeq < 0n) throw new Error('expectedSeq must be non-negative');
+  if (!eventId || !eventId.trim()) throw new Error('eventId is required');
+
+  const transaction = new Transaction();
+  transaction.setGasBudget(10_000_000);
+  transaction.moveCall({
+    target: `${cfg.packageId}::${cfg.moduleName}::settle_expire`,
+    arguments: [
+      transaction.object(cfg.adminCapId),
+      transaction.object(accountObjectId.trim()),
+      transaction.pure.u64(amount),
+      transaction.pure.u64(expectedSeq),
+      transaction.pure.vector('u8', Array.from(Buffer.from(eventId.trim(), 'utf8'))),
+    ],
+  });
+  return transaction;
+}
+
 interface OwnedCreditAccount {
   objectId: string;
   balance: bigint;
@@ -333,8 +360,8 @@ async function findSettlementEvent(eventId: string) {
   return null;
 }
 
-async function settleAccountEvent(
-  action: 'ISSUE' | 'REDEEM',
+export async function settleAccountEvent(
+  action: 'ISSUE' | 'REDEEM' | 'EXPIRE',
   accountObjectId: string,
   amount: bigint,
   expectedSeq: bigint,
@@ -372,8 +399,18 @@ async function settleAccountEvent(
 
   const transaction = action === 'ISSUE'
     ? buildSettleIssueTx(accountObjectId, amount, expectedSeq, eventId)
-    : buildSettleRedeemTx(accountObjectId, amount, expectedSeq, eventId);
+    : action === 'EXPIRE' && packageSupportsSettleExpire
+      ? buildSettleExpireTx(accountObjectId, amount, expectedSeq, eventId)
+      : buildSettleRedeemTx(accountObjectId, amount, expectedSeq, eventId);
   return executeAndNormalize(signer, transaction);
+}
+
+let packageSupportsSettleExpire = true;
+
+export function setPackageCapabilities(caps: { hasSettleExpire?: boolean }): void {
+  if (typeof caps.hasSettleExpire === 'boolean') {
+    packageSupportsSettleExpire = caps.hasSettleExpire;
+  }
 }
 
 export async function settleIssue(accountObjectId: string, amount: bigint, expectedSeq: bigint, eventId: string) {
@@ -382,6 +419,10 @@ export async function settleIssue(accountObjectId: string, amount: bigint, expec
 
 export async function settleRedeem(accountObjectId: string, amount: bigint, expectedSeq: bigint, eventId: string) {
   return settleAccountEvent('REDEEM', accountObjectId, amount, expectedSeq, eventId);
+}
+
+export async function settleExpire(accountObjectId: string, amount: bigint, expectedSeq: bigint, eventId: string) {
+  return settleAccountEvent('EXPIRE', accountObjectId, amount, expectedSeq, eventId);
 }
 
 export async function readOnChainBalance() {
@@ -410,6 +451,253 @@ export async function readOnChainBalance() {
     onChainBalance: total.toString(),
     accountCount,
     configured: isConfigured,
+  };
+}
+
+export interface BatchSettlementOperation {
+  accountObjectId: string;
+  action: 'ISSUE' | 'REDEEM' | 'EXPIRE';
+  amount: bigint;
+  expectedSeq: bigint;
+  eventId: string;
+  tenantCapId?: string;
+  tenantPolicyId?: string;
+}
+
+export interface TenantPolicyInput {
+  tenantId: string;
+  earnVndPerPoint: bigint;
+  redeemValueVndPerPoint: bigint;
+  maxSingleIssue: bigint;
+  expiryDays: bigint;
+  silverThreshold: bigint;
+  goldThreshold: bigint;
+  silverMultiplierBps: bigint;
+  goldMultiplierBps: bigint;
+}
+
+export function buildCreateTenantCapTx(
+  tenantId: string,
+  recipient: string,
+  cfg: SuiTxConfig = config,
+): Transaction {
+  if (!tenantId || !tenantId.trim()) throw new Error('tenantId is required');
+  if (!recipient || !/^0x[0-9a-fA-F]{64}$/.test(recipient.trim())) {
+    throw new Error('recipient must be a valid 32-byte Sui address');
+  }
+  const transaction = new Transaction();
+  transaction.setGasBudget(10_000_000);
+  transaction.moveCall({
+    target: `${cfg.packageId}::${cfg.moduleName}::create_tenant_cap`,
+    arguments: [
+      transaction.object(cfg.adminCapId),
+      transaction.pure.vector('u8', Array.from(Buffer.from(tenantId.trim(), 'utf8'))),
+      transaction.pure.address(recipient.trim()),
+    ],
+  });
+  return transaction;
+}
+
+export function buildCreateTenantPolicyTx(
+  input: TenantPolicyInput,
+  cfg: SuiTxConfig = config,
+): Transaction {
+  if (!input.tenantId || !input.tenantId.trim()) throw new Error('tenantId is required');
+  if (input.earnVndPerPoint <= 0n || input.redeemValueVndPerPoint <= 0n || input.expiryDays <= 0n) {
+    throw new Error('Policy rates and expiryDays must be positive');
+  }
+  if (input.maxSingleIssue < 0n || input.silverThreshold < 0n || input.goldThreshold < input.silverThreshold) {
+    throw new Error('Invalid policy thresholds');
+  }
+  if (input.silverMultiplierBps < 10_000n || input.goldMultiplierBps < input.silverMultiplierBps) {
+    throw new Error('Invalid policy multiplier basis points');
+  }
+  const transaction = new Transaction();
+  transaction.setGasBudget(10_000_000);
+  transaction.moveCall({
+    target: `${cfg.packageId}::${cfg.moduleName}::create_tenant_policy`,
+    arguments: [
+      transaction.object(cfg.adminCapId),
+      transaction.pure.vector('u8', Array.from(Buffer.from(input.tenantId.trim(), 'utf8'))),
+      transaction.pure.u64(input.earnVndPerPoint),
+      transaction.pure.u64(input.redeemValueVndPerPoint),
+      transaction.pure.u64(input.maxSingleIssue),
+      transaction.pure.u64(input.expiryDays),
+      transaction.pure.u64(input.silverThreshold),
+      transaction.pure.u64(input.goldThreshold),
+      transaction.pure.u64(input.silverMultiplierBps),
+      transaction.pure.u64(input.goldMultiplierBps),
+    ],
+  });
+  return transaction;
+}
+
+export function buildBatchSettlementTx(
+  operations: ReadonlyArray<BatchSettlementOperation>,
+  cfg: SuiTxConfig = config,
+  supportsSettleExpire: boolean = packageSupportsSettleExpire,
+): Transaction {
+  if (operations.length === 0 || operations.length > 50) {
+    throw new Error('Batch settlement requires between 1 and 50 operations');
+  }
+
+  const lastSeqByAccount = new Map<string, bigint>();
+  const transaction = new Transaction();
+  transaction.setGasBudget(Math.min(100_000_000, 10_000_000 * operations.length));
+
+  for (const op of operations) {
+    const accountId = op.accountObjectId?.trim() ?? '';
+    const eventId = op.eventId?.trim() ?? '';
+    if (!/^0x[0-9a-fA-F]{64}$/.test(accountId)) {
+      throw new Error('Each batch operation requires a valid accountObjectId');
+    }
+    if (op.amount <= 0n || op.expectedSeq < 0n || !eventId) {
+      throw new Error('Each batch operation requires positive amount, non-negative expectedSeq, and eventId');
+    }
+    const prevSeq = lastSeqByAccount.get(accountId);
+    if (prevSeq !== undefined && op.expectedSeq !== prevSeq + 1n) {
+      throw new Error(`Batch operations for ${accountId} must have contiguous sequences`);
+    }
+    lastSeqByAccount.set(accountId, op.expectedSeq);
+
+    const fnSuffix = op.action === 'ISSUE'
+      ? 'settle_issue'
+      : op.action === 'EXPIRE'
+        ? (supportsSettleExpire ? 'settle_expire' : 'settle_redeem')
+        : 'settle_redeem';
+    const hasPolicy = Boolean(op.tenantCapId && op.tenantPolicyId);
+    if (hasPolicy) {
+      transaction.moveCall({
+        target: `${cfg.packageId}::${cfg.moduleName}::${fnSuffix}_with_policy`,
+        arguments: [
+          transaction.object(op.tenantCapId!.trim()),
+          transaction.object(op.tenantPolicyId!.trim()),
+          transaction.object(accountId),
+          transaction.pure.u64(op.amount),
+          transaction.pure.u64(op.expectedSeq),
+          transaction.pure.vector('u8', Array.from(Buffer.from(eventId, 'utf8'))),
+        ],
+      });
+    } else {
+      transaction.moveCall({
+        target: `${cfg.packageId}::${cfg.moduleName}::${fnSuffix}`,
+        arguments: [
+          transaction.object(cfg.adminCapId),
+          transaction.object(accountId),
+          transaction.pure.u64(op.amount),
+          transaction.pure.u64(op.expectedSeq),
+          transaction.pure.vector('u8', Array.from(Buffer.from(eventId, 'utf8'))),
+        ],
+      });
+    }
+  }
+
+  return transaction;
+}
+
+export async function settleBatch(operations: ReadonlyArray<BatchSettlementOperation>) {
+  const signer = assertConfigured();
+  const transaction = buildBatchSettlementTx(operations);
+  const result = await executeAndNormalize(signer, transaction);
+  return {
+    digest: result.digest,
+    status: 'SETTLED' as const,
+    gasUsed: result.gasUsed,
+    gasMist: result.gasMist,
+    operationCount: operations.length,
+    results: operations.map((op) => ({
+      eventId: op.eventId,
+      accountObjectId: op.accountObjectId,
+      digest: result.digest,
+      status: 'SETTLED' as const,
+    })),
+  };
+}
+
+export async function provisionTenantPolicy(input: TenantPolicyInput) {
+  const signer = assertConfigured();
+  const recipient = signer.toSuiAddress();
+  const capTx = buildCreateTenantCapTx(input.tenantId, recipient);
+  const capRes = await executeAndNormalize(signer, capTx);
+  const capType = `${config.packageId}::${config.moduleName}::TenantCap`;
+  const capObjectId = capRes.changedObjects.find((obj) =>
+    obj.idOperation === 'Created' && (capRes.objectTypes[obj.objectId] === capType || capRes.objectTypes[obj.objectId]?.endsWith('::TenantCap')),
+  )?.objectId ?? '';
+
+  const policyTx = buildCreateTenantPolicyTx(input);
+  const policyRes = await executeAndNormalize(signer, policyTx);
+  const policyType = `${config.packageId}::${config.moduleName}::TenantPolicy`;
+  const policyObjectId = policyRes.changedObjects.find((obj) =>
+    obj.idOperation === 'Created' && (policyRes.objectTypes[obj.objectId] === policyType || policyRes.objectTypes[obj.objectId]?.endsWith('::TenantPolicy')),
+  )?.objectId ?? '';
+
+  return {
+    tenantId: input.tenantId.trim(),
+    capObjectId,
+    policyObjectId,
+    capDigest: capRes.digest,
+    policyDigest: policyRes.digest,
+    gasMist: capRes.gasMist + policyRes.gasMist,
+  };
+}
+
+export async function listChainAccounts(tenantIdFilter?: string) {
+  const signer = assertConfigured();
+  const accounts: Array<{
+    objectId: string;
+    tenantId: string;
+    customerId: string;
+    balance: string;
+    sequence: string;
+  }> = [];
+  let cursor: string | null = null;
+  do {
+    const page: Awaited<ReturnType<typeof suiClient.listOwnedObjects>> = await suiClient.listOwnedObjects({
+      owner: signer.toSuiAddress(),
+      type: `${config.packageId}::${config.moduleName}::CreditAccount`,
+      cursor,
+      limit: 50,
+      include: { json: true },
+    });
+    for (const object of page.objects) {
+      const json = (object as unknown as { json?: Record<string, unknown> | null }).json;
+      if (!json) continue;
+      const tenantId = vectorText(json.tenant_id ?? json.tenantId);
+      const customerId = vectorText(json.customer_id ?? json.customerId);
+      if (tenantIdFilter && tenantId !== tenantIdFilter) continue;
+      accounts.push({
+        objectId: object.objectId,
+        tenantId,
+        customerId,
+        balance: String(json.balance ?? '0'),
+        sequence: String(json.seq ?? '0'),
+      });
+    }
+    cursor = page.hasNextPage ? page.cursor : null;
+  } while (cursor !== null);
+
+  return {
+    network: config.network,
+    packageId: config.packageId,
+    moduleName: config.moduleName,
+    accounts,
+  };
+}
+
+export async function readTreasuryStatus(enokiConfigured: boolean) {
+  const signer = assertConfigured();
+  const owner = signer.toSuiAddress();
+  const bal = await suiClient.getBalance({ owner, coinType: '0x2::sui::SUI' });
+  const balanceRecord = bal as unknown as { balance?: { balance?: string }; totalBalance?: string };
+  const suiBalanceMist = String(balanceRecord.balance?.balance ?? balanceRecord.totalBalance ?? '0');
+  return {
+    network: config.network,
+    packageId: config.packageId,
+    signerAddress: owner,
+    suiBalanceMist,
+    enokiConfigured,
+    sponsorProvider: enokiConfigured ? 'ENOKI' : 'SIGNER_DIRECT',
+    lastUpdatedAt: new Date().toISOString(),
   };
 }
 

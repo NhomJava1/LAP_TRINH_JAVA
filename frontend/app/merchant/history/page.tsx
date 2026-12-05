@@ -1,22 +1,25 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { API_BASE, apiFetch } from '@/lib/api';
+import { formatPoints, formatUtcTimestamp } from '@/lib/formatters.mjs';
 import { connectAuthenticatedSse } from '@/lib/sseClient.mjs';
+import { explorerTxUrl } from '@/features/credits/history.mjs';
+import { classifySettlementStatus, creditAmount, settlementLabel, transactionTypeLabel } from '@/features/credits/contracts.mjs';
 import { useAuthStore } from '@/store/autoStore';
 
 interface TransactionItem {
   transactionId: string;
   eventId: string | null;
   customerId: string;
-  type: 'ISSUE' | 'REDEEM';
+  type: 'ISSUE' | 'REDEEM' | 'EXPIRE' | string;
   points: number;
   amountVnd: number | null;
   orderId: string | null;
   appliedTier?: string | null;
   expiresAt?: string | null;
   chainSeq: number | null;
-  settlementStatus: 'PENDING' | 'SETTLED' | 'FAILED' | 'PAUSED_GAS_QUOTA';
+  settlementStatus: 'PENDING' | 'SETTLED' | 'FAILED' | 'PAUSED_GAS_QUOTA' | string;
   settlementMode: string;
   txDigest: string | null;
   lastError: string | null;
@@ -31,93 +34,182 @@ interface CustomerBalanceItem {
   createdAt: string | null;
 }
 
+interface TransactionPageResponse {
+  items: TransactionItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasNext: boolean;
+}
+
 export default function MerchantHistoryPage() {
-  const { token } = useAuthStore();
+  const { token, tenantId } = useAuthStore();
+  return <MerchantHistoryView key={`${tenantId ?? 'anon'}:${token ? 'auth' : 'guest'}`} token={token} />;
+}
+
+function MerchantHistoryView({ token }: { token: string | null }) {
   const [customerFilter, setCustomerFilter] = useState('');
+  const [appliedFilter, setAppliedFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalElements, setTotalElements] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [customers, setCustomers] = useState<CustomerBalanceItem[]>([]);
   const [sseConnected, setSseConnected] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [sseWarning, setSseWarning] = useState<string | null>(null);
+  const [loading, setLoading] = useState(Boolean(token));
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = useCallback(async (filter: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const qs = filter.trim() ? `?customerId=${encodeURIComponent(filter.trim())}` : '';
-      const [txData, custData] = await Promise.all([
-        apiFetch<TransactionItem[]>(`/api/portal/transactions${qs}`),
-        apiFetch<CustomerBalanceItem[]>('/api/portal/customers'),
-      ]);
-      setTransactions(txData);
-      setCustomers(custData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải lịch sử giao dịch');
-    } finally {
-      setLoading(false);
-    }
+  const appliedFilterRef = useRef('');
+  const typeFilterRef = useRef('');
+  const pageRef = useRef(0);
+  const requestSeqRef = useRef(0);
+  const activeAbortRef = useRef<AbortController | null>(null);
+
+  const buildPageQuery = useCallback((filter: string, type: string, targetPage: number) => {
+    const params = new URLSearchParams();
+    if (filter.trim()) params.set('customerId', filter.trim());
+    if (type.trim()) params.set('type', type.trim());
+    params.set('page', String(Math.max(0, targetPage)));
+    params.set('size', '20');
+    return `/api/portal/transactions/page?${params.toString()}`;
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      apiFetch<TransactionItem[]>('/api/portal/transactions'),
-      apiFetch<CustomerBalanceItem[]>('/api/portal/customers'),
-    ])
-      .then(([txData, custData]) => {
-        if (active) {
-          setTransactions(txData);
-          setCustomers(custData);
+  const exportTransactions = async (format: 'csv' | 'json') => {
+    setError(null);
+    try {
+      const params = new URLSearchParams({ format });
+      if (appliedFilterRef.current) params.set('customerId', appliedFilterRef.current);
+      if (typeFilterRef.current) params.set('type', typeFilterRef.current);
+      const res = await fetch(`${API_BASE}/api/portal/transactions/export?${params.toString()}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `transactions.${format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Xuất dữ liệu giao dịch thất bại.');
+    }
+  };
+
+  const loadData = useCallback(
+    async (
+      filter: string,
+      { silent = false, type = typeFilterRef.current, targetPage = pageRef.current }: { silent?: boolean; type?: string; targetPage?: number } = {},
+    ) => {
+      const seq = ++requestSeqRef.current;
+      if (!silent) {
+        activeAbortRef.current?.abort();
+      }
+      const controller = new AbortController();
+      activeAbortRef.current = controller;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const [txPage, custData] = await Promise.all([
+          apiFetch<TransactionPageResponse>(buildPageQuery(filter, type, targetPage), { signal: controller.signal }),
+          apiFetch<CustomerBalanceItem[]>('/api/portal/customers', { signal: controller.signal }),
+        ]);
+        if (seq !== requestSeqRef.current) return;
+        setTransactions(txPage.items ?? []);
+        setPage(txPage.page ?? targetPage);
+        setTotalPages(Math.max(1, txPage.totalPages ?? 1));
+        setTotalElements(txPage.totalElements ?? 0);
+        setHasNext(Boolean(txPage.hasNext));
+        setCustomers(custData);
+        setError(null);
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        if (seq !== requestSeqRef.current) return;
+        const msg = err instanceof Error ? err.message : 'Không thể tải lịch sử giao dịch';
+        if (silent) {
+          setSseWarning(`Không thể đồng bộ dữ liệu mới (${msg}). Dữ liệu bên dưới có thể đã cũ.`);
+        } else {
+          setError(msg);
         }
+      } finally {
+        if (seq === requestSeqRef.current && !silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [buildPageQuery],
+  );
+
+  useEffect(() => {
+    if (!token) return;
+
+    const seq = ++requestSeqRef.current;
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
+    Promise.all([
+      apiFetch<TransactionPageResponse>(buildPageQuery(appliedFilterRef.current, typeFilterRef.current, pageRef.current), {
+        signal: controller.signal,
+      }),
+      apiFetch<CustomerBalanceItem[]>('/api/portal/customers', { signal: controller.signal }),
+    ])
+      .then(([txPage, custData]) => {
+        if (seq !== requestSeqRef.current) return;
+        setTransactions(txPage.items ?? []);
+        setPage(txPage.page ?? 0);
+        setTotalPages(Math.max(1, txPage.totalPages ?? 1));
+        setTotalElements(txPage.totalElements ?? 0);
+        setHasNext(Boolean(txPage.hasNext));
+        setCustomers(custData);
+        setError(null);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải lịch sử giao dịch');
+        if (err instanceof Error && err.name === 'AbortError') return;
+        if (seq !== requestSeqRef.current) return;
+        setError(err instanceof Error ? err.message : 'Không thể tải lịch sử giao dịch');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (seq === requestSeqRef.current) setLoading(false);
       });
-
-    if (!token) {
-      return () => {
-        active = false;
-      };
-    }
 
     const sse = connectAuthenticatedSse(
       `${API_BASE}/api/portal/events/stream`,
       token,
       (event) => {
         if (event.event !== 'settlement-update') return;
-        if (!active) return;
-        Promise.all([
-          apiFetch<TransactionItem[]>('/api/portal/transactions'),
-          apiFetch<CustomerBalanceItem[]>('/api/portal/customers'),
-        ])
-          .then(([txData, custData]) => {
-            if (active) {
-              setTransactions(txData);
-              setCustomers(custData);
-            }
-          })
-          .catch(() => {});
+        void loadData(appliedFilterRef.current, { silent: true });
       },
       () => {
-        if (active) setSseConnected(true);
+        setSseConnected(true);
+        setSseWarning(null);
       },
       () => {
-        if (active) setSseConnected(false);
+        setSseConnected(false);
+        setSseWarning('Mất kết nối luồng cập nhật realtime; dữ liệu hiển thị có thể chưa cập nhật.');
       },
     );
 
     return () => {
-      active = false;
+      controller.abort();
       sse.close();
     };
-  }, [token]);
+  }, [token, loadData, buildPageQuery]);
 
   const handleFilterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    loadData(customerFilter);
+    const trimmed = customerFilter.trim();
+    appliedFilterRef.current = trimmed;
+    typeFilterRef.current = typeFilter;
+    pageRef.current = 0;
+    setAppliedFilter(trimmed);
+    setPage(0);
+    void loadData(trimmed, { type: typeFilter, targetPage: 0 });
   };
 
   return (
@@ -140,7 +232,7 @@ export default function MerchantHistoryPage() {
             {sseConnected ? '● Live SSE Connected' : '○ SSE Offline'}
           </span>
           <button
-            onClick={() => loadData(customerFilter)}
+            onClick={() => loadData(appliedFilter)}
             className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium hover:bg-slate-50"
           >
             Làm mới trạng thái
@@ -151,6 +243,11 @@ export default function MerchantHistoryPage() {
       {error && (
         <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
           {error}
+        </div>
+      )}
+      {sseWarning && (
+        <div role="status" className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm">
+          {sseWarning}
         </div>
       )}
 
@@ -178,7 +275,7 @@ export default function MerchantHistoryPage() {
               customers.map((c) => (
                 <tr key={c.customerId} className="border-b border-slate-100">
                   <td className="p-4 font-mono font-medium text-blue-700">{c.customerId}</td>
-                  <td className="p-4 font-bold text-slate-900">{c.balance.toLocaleString()} điểm</td>
+                  <td className="p-4 font-bold text-slate-900">{formatPoints(c.balance)}</td>
                   <td className="p-4 font-mono text-slate-600">{c.chainSeq}</td>
                 </tr>
               ))
@@ -188,32 +285,66 @@ export default function MerchantHistoryPage() {
       </div>
 
       {/* Filter */}
-      <form onSubmit={handleFilterSubmit} className="flex gap-2">
-        <input
-          type="text"
-          value={customerFilter}
-          onChange={(e) => setCustomerFilter(e.target.value)}
-          placeholder="Lọc theo Customer ID (ví dụ: C1)..."
-          className="w-72 px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm"
-        />
-        <button
-          type="submit"
-          className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800"
-        >
-          Lọc
-        </button>
-        {customerFilter && (
+      <form onSubmit={handleFilterSubmit} className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={customerFilter}
+            onChange={(e) => setCustomerFilter(e.target.value)}
+            placeholder="Lọc theo Customer ID (ví dụ: C1)..."
+            className="w-64 px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm"
+          />
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm"
+          >
+            <option value="">Tất cả loại GD</option>
+            <option value="ISSUE">ISSUE</option>
+            <option value="REDEEM">REDEEM</option>
+            <option value="EXPIRE">EXPIRE</option>
+          </select>
+          <button
+            type="submit"
+            className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800"
+          >
+            Lọc
+          </button>
+          {(customerFilter || typeFilter) && (
+            <button
+              type="button"
+              onClick={() => {
+                setCustomerFilter('');
+                setTypeFilter('');
+                appliedFilterRef.current = '';
+                typeFilterRef.current = '';
+                pageRef.current = 0;
+                setAppliedFilter('');
+                setPage(0);
+                void loadData('', { type: '', targetPage: 0 });
+              }}
+              className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+            >
+              Xóa lọc
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setCustomerFilter('');
-              loadData('');
-            }}
-            className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+            onClick={() => void exportTransactions('csv')}
+            className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium hover:bg-slate-50"
           >
-            Xóa lọc
+            Xuất CSV
           </button>
-        )}
+          <button
+            type="button"
+            onClick={() => void exportTransactions('json')}
+            className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium hover:bg-slate-50"
+          >
+            Xuất JSON
+          </button>
+        </div>
       </form>
 
       {/* Transactions */}
@@ -224,10 +355,12 @@ export default function MerchantHistoryPage() {
               <th className="p-4 font-semibold">Khách hàng</th>
               <th className="p-4 font-semibold">Loại</th>
               <th className="p-4 font-semibold">Điểm</th>
+              <th className="p-4 font-semibold">Hạng</th>
               <th className="p-4 font-semibold">Order ID</th>
               <th className="p-4 font-semibold">Seq</th>
               <th className="p-4 font-semibold">Mode</th>
               <th className="p-4 font-semibold">Settlement</th>
+              <th className="p-4 font-semibold">Hết hạn</th>
               <th className="p-4 font-semibold">Sui Tx Digest</th>
               <th className="p-4 font-semibold">Thời gian</th>
             </tr>
@@ -235,77 +368,120 @@ export default function MerchantHistoryPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={9} className="p-6 text-center text-slate-500">
+                <td colSpan={11} className="p-6 text-center text-slate-500">
                   Đang tải lịch sử...
                 </td>
               </tr>
             ) : transactions.length === 0 ? (
               <tr>
-                <td colSpan={9} className="p-6 text-center text-slate-500">
+                <td colSpan={11} className="p-6 text-center text-slate-500">
                   Chưa có giao dịch nào.
                 </td>
               </tr>
             ) : (
-              transactions.map((tx) => (
-                <tr key={tx.transactionId} className="border-b border-slate-100 hover:bg-slate-50">
-                  <td className="p-4 font-mono font-medium text-slate-900">{tx.customerId}</td>
-                  <td className="p-4">
-                    <span
-                      className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                        tx.type === 'ISSUE'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-purple-100 text-purple-700'
-                      }`}
-                    >
-                      {tx.type}
-                    </span>
-                  </td>
-                  <td className="p-4 font-semibold">
-                    {tx.type === 'ISSUE' ? '+' : '-'}
-                    {tx.points}
-                  </td>
-                  <td className="p-4 font-mono text-xs text-slate-600">{tx.orderId || '-'}</td>
-                  <td className="p-4 font-mono text-xs text-slate-600">{tx.chainSeq ?? '-'}</td>
-                  <td className="p-4">
-                    <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
-                      {tx.settlementMode}
-                    </span>
-                  </td>
-                  <td className="p-4">
-                    <span
-                      className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                        tx.settlementStatus === 'SETTLED'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : tx.settlementStatus === 'PENDING'
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-red-100 text-red-700'
-                      }`}
-                    >
-                      {tx.settlementStatus}
-                    </span>
-                  </td>
-                  <td className="p-4 font-mono text-xs">
-                    {tx.txDigest ? (
-                      <a
-                        href={`https://suiscan.xyz/testnet/tx/${tx.txDigest}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-blue-600 hover:underline"
+              transactions.map((tx) => {
+                const typeClass = tx.type === 'ISSUE'
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : tx.type === 'EXPIRE'
+                    ? 'bg-amber-100 text-amber-800'
+                    : tx.type === 'REDEEM'
+                      ? 'bg-purple-100 text-purple-700'
+                      : 'bg-slate-100 text-slate-700';
+                const statusKind = classifySettlementStatus(tx.settlementStatus);
+                const statusClass = statusKind === 'success'
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : statusKind === 'pending'
+                    ? 'bg-amber-100 text-amber-800'
+                    : statusKind === 'warning'
+                      ? 'bg-orange-100 text-orange-800'
+                      : statusKind === 'danger'
+                        ? 'bg-red-100 text-red-700'
+                        : 'bg-slate-100 text-slate-700';
+                const digestUrl = explorerTxUrl(tx.txDigest);
+                return (
+                  <tr key={tx.transactionId} className="border-b border-slate-100 hover:bg-slate-50">
+                    <td className="p-4 font-mono font-medium text-slate-900">{tx.customerId}</td>
+                    <td className="p-4">
+                      <span className={`px-2 py-0.5 rounded text-xs font-semibold ${typeClass}`}>
+                        {transactionTypeLabel(tx.type)}
+                      </span>
+                    </td>
+                    <td className="p-4 font-semibold">{creditAmount(tx.type, tx.points)}</td>
+                    <td className="p-4 text-xs text-slate-600">{tx.appliedTier ?? '-'}</td>
+                    <td className="p-4 font-mono text-xs text-slate-600">{tx.orderId || '-'}</td>
+                    <td className="p-4 font-mono text-xs text-slate-600">{tx.chainSeq ?? '-'}</td>
+                    <td className="p-4">
+                      <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
+                        {tx.settlementMode}
+                      </span>
+                    </td>
+                    <td className="p-4">
+                      <span
+                        title={tx.lastError ?? undefined}
+                        className={`px-2 py-0.5 rounded text-xs font-semibold ${statusClass}`}
                       >
-                        {tx.txDigest.slice(0, 14)}...
-                      </a>
-                    ) : (
-                      <span className="text-slate-400">-</span>
-                    )}
-                  </td>
-                  <td className="p-4 text-xs text-slate-500">
-                    {tx.createdAt ? new Date(tx.createdAt).toLocaleString('vi-VN') : '-'}
-                  </td>
-                </tr>
-              ))
+                        {settlementLabel(tx.settlementStatus)}
+                      </span>
+                      {tx.lastError && <span className="ml-2 text-[10px] text-red-700 font-medium">⚠ {tx.lastError.slice(0, 50)}</span>}
+                    </td>
+                    <td className="p-4 text-xs text-slate-500">
+                      {tx.type === 'EXPIRE' ? formatUtcTimestamp(tx.expiresAt) : '-'}
+                    </td>
+                    <td className="p-4 font-mono text-xs">
+                      {digestUrl ? (
+                        <a
+                          href={digestUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-600 hover:underline"
+                        >
+                          {tx.txDigest!.slice(0, 14)}...
+                        </a>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
+                    </td>
+                    <td className="p-4 text-xs text-slate-500">{formatUtcTimestamp(tx.createdAt)}</td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
+      </div>
+
+      <div className="flex items-center justify-between text-xs text-slate-600">
+        <div>
+          Trang <strong>{page + 1}</strong> / {totalPages} · Tổng {totalElements} giao dịch
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={page <= 0 || loading}
+            onClick={() => {
+              const prev = Math.max(0, page - 1);
+              pageRef.current = prev;
+              setPage(prev);
+              void loadData(appliedFilterRef.current, { type: typeFilterRef.current, targetPage: prev });
+            }}
+            className="px-3 py-1.5 rounded border border-slate-300 bg-white disabled:opacity-50"
+          >
+            Trang trước
+          </button>
+          <button
+            type="button"
+            disabled={!hasNext || loading}
+            onClick={() => {
+              const next = page + 1;
+              pageRef.current = next;
+              setPage(next);
+              void loadData(appliedFilterRef.current, { type: typeFilterRef.current, targetPage: next });
+            }}
+            className="px-3 py-1.5 rounded border border-slate-300 bg-white disabled:opacity-50"
+          >
+            Trang sau
+          </button>
+        </div>
       </div>
     </div>
   );

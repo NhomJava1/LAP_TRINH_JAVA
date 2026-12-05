@@ -192,3 +192,13 @@ Các ADR mô tả quyết định/đích thiết kế. Trước khi tích hợp 
 4. Mở rộng Move contract cho account/sequence và issue/redeem; tích hợp Signer theo batch nội bộ.
 5. Bổ sung kiểm thử tích hợp PostgreSQL/Redis/Sui, Actuator metrics, health check và quy trình vận hành.
 6. Phát triển các hạng mục mở rộng theo MoSCoW trong [Requirement Index](../1.SRS/requiment-index.md), như gas quota, webhook, reconciliation và MCP.
+
+---
+
+## 11. Cập nhật Kiến trúc Triển khai Thực tế (Wave 1–6)
+
+Ngoài kiến trúc cốt lõi ở mục 4–8, hệ thống hiện thực đã hoàn thiện đầy đủ các thành phần mở rộng trong giữ nguyên tech stack:
+- **PostgreSQL-backed Outbox Leases & PTB Batching**: [OutboxSettlementWorker.java](file:///d:/Y3/java/project/LAP_TRINH_JAVA/backend/src/main/java/com/octapoint/core/outbox/OutboxSettlementWorker.java) dùng `claimLease(...)` có `lease_owner`/`lease_expires_at` thay cho `synchronized` nội bộ và gộp tối đa `50` thao tác vào 1 Programmable Transaction Block (PTB) qua `/internal/settlements/batch` của Signer.
+- **Redis Balance Cache & Fail-Closed Security**: `BalanceCacheService` cache phản hồi số dư theo TTL `min(30s, remainingExpiry)` và tự xóa cache khi `issue`/`redeem`/`expire`; `HmacFilter` vẫn fail-closed khi Redis không sẵn sàng cho nonce replay protection.
+- **Enoki Sponsored Transactions, mTLS & TenantPolicy Move v3**: [enoki.ts](file:///d:/Y3/java/project/LAP_TRINH_JAVA/signer/src/enoki.ts) tích hợp Mysten Enoki REST sponsor/execute; [server.ts](file:///d:/Y3/java/project/LAP_TRINH_JAVA/signer/src/server.ts) hỗ trợ TLS mutual auth (`SIGNER_MTLS_ENABLED=true`); [octapoint.move](file:///d:/Y3/java/project/LAP_TRINH_JAVA/contracts/octapoint_move/sources/octapoint.move) bổ sung `TenantCap` & `TenantPolicy`.
+- **OIDC / zkLogin, Encrypted Audit Evidence, Pre-commit Fraud Hold & Offline POS Sync**: Các package `oidc`, `evidence` (AES-256-GCM + tùy chọn Walrus/Seal), `anomaly.FraudReviewService`, `governance`, `monitoring`, `billing.AdminBillingService`, và `offline` được tích hợp đầy đủ trong Spring Boot Core và Next.js Portal.

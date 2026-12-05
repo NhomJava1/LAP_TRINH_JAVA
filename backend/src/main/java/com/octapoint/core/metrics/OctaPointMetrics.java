@@ -2,8 +2,10 @@ package com.octapoint.core.metrics;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -16,6 +18,9 @@ public class OctaPointMetrics {
     private final Counter settlementsSettled;
     private final Counter settlementsFailed;
     private final Counter anomaliesDetected;
+    private final Counter balanceCacheHits;
+    private final Counter balanceCacheMisses;
+    private final Timer settlementDuration;
 
     public OctaPointMetrics(MeterRegistry registry) {
         this.creditsIssued = Counter.builder("octapoint.credits.issued")
@@ -35,6 +40,15 @@ public class OctaPointMetrics {
                 .register(registry);
         this.anomaliesDetected = Counter.builder("octapoint.anomalies.detected")
                 .description("Total anomaly alerts raised")
+                .register(registry);
+        this.balanceCacheHits = Counter.builder("octapoint.balance.cache.hits")
+                .description("Total Redis balance cache hits")
+                .register(registry);
+        this.balanceCacheMisses = Counter.builder("octapoint.balance.cache.misses")
+                .description("Total Redis balance cache misses")
+                .register(registry);
+        this.settlementDuration = Timer.builder("octapoint.settlement.duration")
+                .description("Duration of outbox settlement submissions")
                 .register(registry);
     }
 
@@ -62,6 +76,20 @@ public class OctaPointMetrics {
         anomaliesDetected.increment();
     }
 
+    public void recordBalanceCacheHit() {
+        balanceCacheHits.increment();
+    }
+
+    public void recordBalanceCacheMiss() {
+        balanceCacheMisses.increment();
+    }
+
+    public void recordSettlementDurationMillis(long millis) {
+        if (millis >= 0) {
+            settlementDuration.record(Duration.ofMillis(millis));
+        }
+    }
+
     public Map<String, Object> summary() {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("creditsIssuedCount", (long) creditsIssued.count());
@@ -70,6 +98,9 @@ public class OctaPointMetrics {
         map.put("settlementSettledCount", (long) settlementsSettled.count());
         map.put("settlementFailedCount", (long) settlementsFailed.count());
         map.put("anomaliesDetectedCount", (long) anomaliesDetected.count());
+        map.put("balanceCacheHitsCount", (long) balanceCacheHits.count());
+        map.put("balanceCacheMissesCount", (long) balanceCacheMisses.count());
+        map.put("settlementAvgDurationMs", Math.round(settlementDuration.mean(java.util.concurrent.TimeUnit.MILLISECONDS) * 100.0) / 100.0);
         return map;
     }
 }

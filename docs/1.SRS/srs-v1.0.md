@@ -1165,3 +1165,13 @@ MVP được coi là hoàn thành khi:
 | 10 | AI Agent hỏi balance qua MCP | Trả balance đúng trong tenant được phép | FR-17, Should |
 
 Nếu Testnet chậm/lỗi, dùng `MockChainClient`, video hoặc bằng chứng đã lưu. Portal phải phân biệt rõ `settlementMode = MOCK`; không gán digest cũ cho giao dịch mock mới.
+
+---
+
+## 11. Mở rộng Toàn bộ Phạm vi Đề xuất (Wave 1–6 — 2026-12-05)
+
+Ngoài phạm vi MVP ban đầu tại mục 9–10, các hạng mục từng nằm ngoài MVP nay đã được triển khai trên cùng tech stack:
+- **`FR-16` OIDC / zkLogin & Sponsored Transactions**: Hỗ trợ Google OAuth + Mysten Enoki zkLogin (`/api/portal/auth/oidc/*`, `/api/portal/identities*`, `/api/portal/sponsorship/request`) và Enoki REST sponsor client trong `signer/src/enoki.ts`.
+- **`FR-21` Audit Evidence Encryption & Walrus**: `AuditEvidenceService` mã hóa AES-256-GCM (với Seal envelope metadata tùy chọn), lưu `audit_evidence_bundles`, upload Walrus khi cấu hình URL và cung cấp endpoint `/verify` & `/download`.
+- **Anti-Fraud Pre-Commit Hold, Governance Modules & RBAC Matrix**: `FraudReviewService` (`OPEN` -> `RELEASE`/`REJECT`/`DISMISS` với optimistic lock), `GovernanceService` (`tenant_modules` + `ONCHAIN_POLICY` Move `TenantCap`/`TenantPolicy` + `tenant_role_permissions`).
+- **Offline-First POS Sync & Admin Monitoring/Billing**: Signed offline balance snapshots, conflict detection trên `/offline/sync`, `OfflinePosManager` trong `sdk-ts`, giám sát TPS/p95 + Enoki treasury và thống kê doanh thu Stripe trên Admin Portal.

@@ -92,3 +92,20 @@ Quá trình đo & tối ưu nội bộ được ghi nhận minh bạch qua 3 lư
 - **Should (`FR-17`, `FR-18`, `FR-19`, `FR-27`, `FR-28`, `FR-29`, `FR-33`, `NFR-06`)**: **Đạt 100%** (`ShouldAndCouldExtensionsTest` + live Docker verification).
 - **Could (`FR-20`, `FR-22`, `FR-23`, `FR-25`, `FR-26`, `FR-30`, `FR-31`, `FR-32`)**: **Đạt 100%** (`sdk-java`, `mcp-server`, `sdk-ts OfflineCreditQueue`, live Ledger Hash Anchor `BV6cre1JWzKZ9AVXp9u1NfGi7PDDX1yGrwnzMwbQnAqC`).
 - **Won't (`FR-16`, `FR-21`, `FR-24` & Production Mainnet)**: Đặc tả kiến trúc đầy đủ tại [Future_Work_Architecture.md](./Future_Work_Architecture.md).
+
+---
+
+## 6. Kết quả Kiểm thử Toàn hệ thống sau Hoàn thiện (2026-12-05)
+
+| Module | Lệnh kiểm thử thực tế | Kết quả quan sát |
+|---|---|---|
+| **Backend Core + PostgreSQL 15 + Redis 7** | `mvn --batch-mode verify` (với `OCTAPOINT_TEST_POSTGRES_*` & `OCTAPOINT_TEST_REDIS_*`) | **PASS (`70/70`, `0` failures, `0` skipped)** — gồm `V1`–`V13` Flyway migrations, `PostgresMigrationIntegrationTest` (`7/7`), Redis replay/rate-limit/cache, `OpenApiSyncTest`, `ArchitectureTest` (`3/3`) |
+| **Sui Move Smart Contract** | `docker run --rm ... lap_trinh_java-sui-cli:latest move test` | **PASS (`12/12`)** — gồm v2 accounts + v3 `TenantCap`/`TenantPolicy` & policy settlement |
+| **Sui Signer Service** | `cd signer && npm test && npm run build` | **PASS (`14/14` + `tsc` exit 0)** |
+| **TypeScript SDK** | `cd sdk-ts && npm test && npm run build` | **PASS (`26/26` + `tsc` exit 0)** |
+| **Java 25 SDK** | `cd sdk-java && mvn --batch-mode test` | **PASS (`4/4`)** |
+| **MCP Server** | `cd mcp-server && npm test && npm run build` | **PASS (`11/11` + `tsc -p tsconfig.build.json` exit 0)** |
+| **Frontend Portal** | `cd frontend && npm run lint && npm test && npm run build` | **PASS (ESLint `0` errors, `53/53` Node tests PASS, Next.js build `28/28` routes)** |
+| **Docker Compose Config** | `docker compose --env-file .env.example config --quiet` | **PASS (exit 0)** |
+
+> Lưu ý: Tương tác thực tế với **Google OAuth**, **Mysten Enoki API**, **Stripe API**, **Sui Testnet package publish** và **Walrus Testnet** phụ thuộc credentials môi trường ngoài máy cục bộ; trong phạm vi kiểm thử tự động này, các client HTTP tương ứng đã được kiểm chứng bằng unit/contract test và local HTTP mock servers.

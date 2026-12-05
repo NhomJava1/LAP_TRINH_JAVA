@@ -137,7 +137,7 @@ docker run --rm -v octapoint-m2:/root/.m2 -v "${PWD}/sdk-java:/workspace" -w /wo
 ## 4. OctaPoint MCP Server cho AI Agent (`mcp-server/` — `FR-17`, `FR-32`)
 
 ### Nguyên tắc An toàn AI
-1. **Default Read-Only (`FR-17`)**: Mặc định chỉ đăng ký 4 công cụ đọc và khuyên dùng API Key có scope `READ`. Khi AI thử ghi bằng key `READ`, Gateway chặn cứng `HTTP 403 INSUFFICIENT_SCOPE`.
+1. **Default Read-Only (`FR-17`)**: Mặc định đăng ký 5 công cụ đọc và khuyên dùng API Key có scope `READ`. Danh sách campaign cũng được tenant-scope từ API key đã xác thực. Khi AI thử ghi bằng key `READ`, Gateway chặn cứng `HTTP 403 INSUFFICIENT_SCOPE`.
 2. **Human-in-the-Loop Write (`FR-32`)**: Hai công cụ ghi (`prepare_bonus_grant` và `confirm_bonus_grant`) chỉ được mở khi đặt `MCP_WRITE_TOOLS_ENABLED=true`, và bắt buộc người dùng xác nhận thủ công qua `confirmationToken`. Token hết hạn sau 5 phút trước lần submit đầu tiên; khi SDK trả lỗi hoặc mất kết nối sau lúc submit, token chuyển sang trạng thái có thể retry và phải được xác nhận lại bằng cùng token để giữ nguyên idempotency key. Không thể hủy một grant đã submit vì kết quả mạng có thể chưa xác định.
 3. Không bao giờ trả `apiSecret` trong output hoặc error log của MCP tool.
 
@@ -148,6 +148,7 @@ docker run --rm -v octapoint-m2:/root/.m2 -v "${PWD}/sdk-java:/workspace" -w /wo
 | `list_customer_transactions` | Read (`FR-17`) | Liệt kê lịch sử `ISSUE` / `REDEEM` kèm `txDigest` |
 | `get_tenant_rules` | Read (`FR-17`) | Xem quy tắc earn/redeem, hạn điểm và hệ số Silver/Gold |
 | `get_tenant_summary` | Read (`FR-17`) | Xem tổng điểm lưu hành và thống kê Outbox |
+| `list_loyalty_campaigns` | Read (`FR-17`) | Xem trạng thái, lịch chạy và ngân sách còn lại của campaign trong tenant |
 | `prepare_bonus_grant` | Write Step 1 (`FR-32`) | Tạo đề xuất thưởng điểm ở trạng thái `AWAITING_HUMAN_CONFIRMATION` (TTL 5 phút trước submit) |
 | `confirm_bonus_grant` | Write Step 2 (`FR-32`) | Chỉ submit khi `humanApproved = true`; lỗi không xác định giữ token và idempotency key để retry, thành công mới tiêu thụ token |
 
@@ -183,3 +184,21 @@ Trạng thái đề xuất hiện nằm trong bộ nhớ của tiến trình MCP
 | `409` | `IDEMPOTENCY_CONFLICT`, `EMAIL_ALREADY_EXISTS` | Tái sử dụng `Idempotency-Key` với payload khác hoàn toàn giao dịch gốc |
 | `422` | `INSUFFICIENT_BALANCE` | Số dư điểm của khách hàng nhỏ hơn `pointsToRedeem` |
 | `429` | `RATE_LIMITED` | Vượt ngưỡng `RATE_LIMIT_CAPACITY` (mặc định `120` request/phút theo key hoặc IP) |
+
+---
+
+## 6. Tính năng Nâng cao trên SDK & MCP (`sdk-ts/`, `sdk-java/`, `mcp-server/`)
+
+### 6.1. `sdk-ts/` — `OctaPointWebhookListener`, `OfflinePosManager` & Campaigns
+- **Webhook Listener Server (`OctaPointWebhookListener` / `createWebhookHandler`)**: Tự động xác thực header `X-OP-Webhook-Timestamp` và `X-OP-Webhook-Signature` bằng `verifyWebhookSignature`, từ chối chữ ký sai/hết hạn với `HTTP 401`, chống xử lý lặp theo `deliveryId`/`eventId` (dedup TTL cache), và cung cấp `listen(port, host)` / `close()`.
+- **Quản lý Campaign qua HMAC Client**: `client.createCampaign(...)` và `client.transitionCampaign(campaignId, status)`.
+- **Offline POS Manager (`OfflinePosManager`)**: Cấp signed snapshot qua `client.requestOfflineSnapshot(...)`, kiểm tra số dư khả dụng & hạn mức chi offline tại chỗ (`checkOfflineBalance`, `enqueueSafeRedeem` tự chặn khi thiếu snapshot/quá hạn/vượt cap với `OfflineAuthorizationError`), và đồng bộ lô qua `syncBatch(client, deviceId, snapshotId)` gọi `POST /api/merchant/v1/offline/sync`.
+
+### 6.2. `sdk-java/` — Campaign & Webhook Helper
+- Bổ sung `campaigns()`, `createCampaign(Map)`, `transitionCampaign(id, status)`, và `OctaPointJavaClient.verifyWebhookSignature(...)` gọi `HmacSigner.verifyWebhookSignature`.
+
+### 6.3. `mcp-server/` — Campaign Lifecycle Tools có Xác nhận 2 bước (`FR-32`)
+Khi `MCP_WRITE_TOOLS_ENABLED=true`, ngoài `prepare_bonus_grant` / `confirm_bonus_grant`, MCP Server mở thêm 4 tool có token xác nhận một lần (TTL 5 phút):
+- `prepare_loyalty_campaign` / `confirm_loyalty_campaign`
+- `prepare_campaign_transition` / `confirm_campaign_transition`
+Khi chạy ở chế độ mặc định (`MCP_WRITE_TOOLS_ENABLED` tắt), server **chỉ expose 5 read-only tools** (`get_customer_balance`, `list_customer_transactions`, `get_tenant_rules`, `get_tenant_summary`, `list_loyalty_campaigns`).

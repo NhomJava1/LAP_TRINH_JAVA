@@ -2,21 +2,27 @@ package com.octapoint.core.admin;
 
 import com.octapoint.core.anchor.AnchorService;
 import com.octapoint.core.anomaly.AnomalyService;
+import com.octapoint.core.anomaly.FraudReviewService;
 import com.octapoint.core.audit.AuditLog;
 import com.octapoint.core.audit.AuditService;
+import com.octapoint.core.billing.AdminBillingService;
 import com.octapoint.core.ledger.LedgerService;
 import com.octapoint.core.metrics.OctaPointMetrics;
+import com.octapoint.core.monitoring.MonitoringService;
 import com.octapoint.core.outbox.OutboxEvent;
 import com.octapoint.core.outbox.OutboxSettlementWorker;
 import com.octapoint.core.reconcile.ReconciliationService;
 import com.octapoint.core.security.PortalPrincipal;
 import com.octapoint.core.shared.ApiException;
+import com.octapoint.core.shared.CsvExporter;
 import com.octapoint.core.tenant.Tenant;
 import com.octapoint.core.tenant.TenantService;
 import com.octapoint.core.tenant.TenantStatus;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -28,6 +34,8 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +50,9 @@ public class AdminController {
     private final ReconciliationService reconciliationService;
     private final AnchorService anchorService;
     private final AnomalyService anomalyService;
+    private final FraudReviewService fraudReviewService;
+    private final MonitoringService monitoringService;
+    private final AdminBillingService adminBillingService;
     private final OctaPointMetrics metrics;
     private final String settlementMode;
 
@@ -53,6 +64,9 @@ public class AdminController {
             ReconciliationService reconciliationService,
             AnchorService anchorService,
             AnomalyService anomalyService,
+            FraudReviewService fraudReviewService,
+            MonitoringService monitoringService,
+            AdminBillingService adminBillingService,
             OctaPointMetrics metrics,
             @Value("${app.settlement.mode:LIVE}") String settlementMode) {
         this.tenantService = tenantService;
@@ -62,6 +76,9 @@ public class AdminController {
         this.reconciliationService = reconciliationService;
         this.anchorService = anchorService;
         this.anomalyService = anomalyService;
+        this.fraudReviewService = fraudReviewService;
+        this.monitoringService = monitoringService;
+        this.adminBillingService = adminBillingService;
         this.metrics = metrics;
         this.settlementMode = settlementMode != null ? settlementMode.toUpperCase() : "LIVE";
     }
@@ -166,6 +183,44 @@ public class AdminController {
         return ResponseEntity.ok(auditService.listAllRecent());
     }
 
+    @GetMapping("/api/admin/audit-logs/export")
+    public ResponseEntity<?> exportAuditLogs(
+            @RequestParam(defaultValue = "csv") String format,
+            @RequestParam(required = false) String tenantId,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to,
+            HttpServletRequest request) {
+        requireAdminPrincipal(request);
+        List<AuditLog> logs = auditService.filterForExport(tenantId, from, to);
+        if ("json".equalsIgnoreCase(format)) {
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"audit-logs.json\"")
+                    .body(logs);
+        }
+        List<Map<String, Object>> rows = logs.stream().map(entry -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", entry.getId());
+            m.put("tenantId", entry.getTenantId());
+            m.put("actor", entry.getActor());
+            m.put("actorRole", entry.getActorRole());
+            m.put("action", entry.getAction());
+            m.put("targetType", entry.getTargetType());
+            m.put("targetId", entry.getTargetId());
+            m.put("result", entry.getResult());
+            m.put("details", entry.getDetails());
+            m.put("correlationId", entry.getCorrelationId());
+            m.put("createdAt", entry.getCreatedAt() != null ? entry.getCreatedAt().toString() : null);
+            return m;
+        }).toList();
+        String csv = CsvExporter.toCsv(List.of(
+                "id", "tenantId", "actor", "actorRole", "action", "targetType",
+                "targetId", "result", "details", "correlationId", "createdAt"), rows);
+        return ResponseEntity.ok()
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"audit-logs.csv\"")
+                .body(csv);
+    }
+
     @GetMapping("/api/admin/analytics")
     public ResponseEntity<Map<String, Object>> analytics(HttpServletRequest request) {
         requireAdminPrincipal(request);
@@ -178,16 +233,52 @@ public class AdminController {
         return ResponseEntity.ok(metrics.summary());
     }
 
+    @GetMapping("/api/admin/monitoring/overview")
+    public ResponseEntity<Map<String, Object>> monitoringOverview(HttpServletRequest request) {
+        requireAdminPrincipal(request);
+        return ResponseEntity.ok(monitoringService.overview());
+    }
+
+    @GetMapping("/api/admin/billing/overview")
+    public ResponseEntity<Map<String, Object>> billingOverview(HttpServletRequest request) {
+        requireAdminPrincipal(request);
+        return ResponseEntity.ok(adminBillingService.overview());
+    }
+
+    @GetMapping("/api/admin/billing/tenants")
+    public ResponseEntity<List<Map<String, Object>>> billingTenants(HttpServletRequest request) {
+        requireAdminPrincipal(request);
+        return ResponseEntity.ok(adminBillingService.listTenantBilling());
+    }
+
     @GetMapping("/api/admin/anomalies")
     public ResponseEntity<?> anomalies(HttpServletRequest request) {
         requireAdminPrincipal(request);
         return ResponseEntity.ok(anomalyService.listAll());
     }
 
-    @PostMapping("/api/admin/reconcile")
-    public ResponseEntity<?> runReconciliation(HttpServletRequest request) {
+    @PostMapping("/api/admin/anomalies/{alertId}/review")
+    public ResponseEntity<Map<String, Object>> reviewAnomaly(
+            @PathVariable String alertId,
+            @RequestBody ReviewAnomalyRequest body,
+            HttpServletRequest request) {
         PortalPrincipal admin = requireAdminPrincipal(request);
-        return ResponseEntity.ok(reconciliationService.runReconciliation(admin.email()));
+        return ResponseEntity.ok(fraudReviewService.reviewAlert(
+                alertId,
+                null,
+                admin.email(),
+                "ADMIN",
+                body != null ? body.action() : null,
+                body != null ? body.reason() : null,
+                body != null ? body.expectedVersion() : null));
+    }
+
+    @PostMapping("/api/admin/reconcile")
+    public ResponseEntity<?> runReconciliation(
+            @RequestParam(required = false) String tenantId,
+            HttpServletRequest request) {
+        PortalPrincipal admin = requireAdminPrincipal(request);
+        return ResponseEntity.ok(reconciliationService.runReconciliation(admin.email(), tenantId));
     }
 
     @GetMapping("/api/admin/reconcile/reports")
@@ -258,5 +349,8 @@ public class AdminController {
     }
 
     public record UpdateGasQuotaRequest(Long gasQuotaMist) {
+    }
+
+    public record ReviewAnomalyRequest(String action, String reason, Long expectedVersion) {
     }
 }

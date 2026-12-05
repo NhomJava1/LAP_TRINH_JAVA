@@ -20,6 +20,7 @@ spring:
       timeout: ${REDIS_TIMEOUT:2s}
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: update
     show-sql: ${JPA_SHOW_SQL:false}
@@ -42,6 +43,9 @@ management:
         include: health,info,metrics,prometheus
 
 app:
+  campaign:
+    worker-enabled: ${CAMPAIGN_WORKER_ENABLED:true}
+    poll-interval-ms: ${CAMPAIGN_POLL_INTERVAL_MS:15000}
   security:
     api-key-master-key: ${API_KEY_MASTER_KEY:12345678901234567890123456789012}
     admin-token: ${API_KEY_ADMIN_TOKEN:octapoint_dev_admin_token}
@@ -57,12 +61,25 @@ app:
     worker-enabled: ${SETTLEMENT_WORKER_ENABLED:true}
     poll-interval-ms: ${SETTLEMENT_POLL_MS:5000}
     max-retries: ${SETTLEMENT_MAX_RETRIES:3}
+  expiry:
+    worker-enabled: ${EXPIRY_WORKER_ENABLED:true}
+    poll-interval-ms: ${EXPIRY_POLL_MS:60000}
   signer:
     base-url: ${SIGNER_BASE_URL:http://signer:3001}
     service-token: ${SIGNER_SERVICE_TOKEN:replace-with-random-internal-token}
   walrus:
     poc-enabled: ${WALRUS_POC_ENABLED:false}
     publisher-url: ${WALRUS_PUBLISHER_URL:https://publisher.walrus-testnet.walrus.space}
+    aggregator-url: ${WALRUS_AGGREGATOR_URL:https://aggregator.walrus-testnet.walrus.space}
+  billing:
+    stripe:
+      secret-key: ${STRIPE_SECRET_KEY:}
+      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+      success-url: ${STRIPE_SUCCESS_URL:}
+      cancel-url: ${STRIPE_CANCEL_URL:}
+      starter-price-id: ${STRIPE_PRICE_STARTER:}
+      growth-price-id: ${STRIPE_PRICE_GROWTH:}
+      enterprise-price-id: ${STRIPE_PRICE_ENTERPRISE:}
 
 springdoc:
   swagger-ui:

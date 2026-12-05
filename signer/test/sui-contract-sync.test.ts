@@ -5,6 +5,7 @@ import {
   buildCreateAccountTx,
   buildSettleIssueTx,
   buildSettleRedeemTx,
+  buildSettleExpireTx,
   type SuiTxConfig,
 } from '../src/sui.js';
 
@@ -39,6 +40,16 @@ test('v2 builders target the CreditAccount Move entry points', () => {
   assert.deepEqual(
     moveTargets(buildSettleRedeemTx('0x00000000000000000000000000000000000000000000000000000000000000dd', 20n, 1n, 'evt_2', CFG)),
     [`${pkg}::octapoint::settle_redeem`],
+  );
+});
+
+test('expiry settlement uses a distinct on-chain entry point', () => {
+  const pkg = CFG.packageId;
+  assert.deepEqual(
+    moveTargets(buildSettleExpireTx(
+      '0x00000000000000000000000000000000000000000000000000000000000000dd', 20n, 2n, 'evt_expire', CFG,
+    )),
+    [`${pkg}::octapoint::settle_expire`],
   );
 });
 

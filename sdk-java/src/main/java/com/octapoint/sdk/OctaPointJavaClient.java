@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -95,6 +96,44 @@ public class OctaPointJavaClient {
 
     public Map<String, Object> summary() {
         return executeMap("GET", "/api/merchant/v1/credits/summary", null, null, Map.of());
+    }
+
+    public List<Map<String, Object>> campaigns() {
+        String raw = executeRaw("GET", "/api/merchant/v1/credits/campaigns", null, null, Map.of());
+        try {
+            return objectMapper.readValue(raw, new TypeReference<List<Map<String, Object>>>() {
+            });
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to parse campaigns response", ex);
+        }
+    }
+
+    public Map<String, Object> createCampaign(Map<String, Object> payload) {
+        return executeMap("POST", "/api/merchant/v1/credits/campaigns", null, payload, Map.of());
+    }
+
+    public Map<String, Object> transitionCampaign(String campaignId, String status) {
+        if (campaignId == null || campaignId.isBlank() || status == null || status.isBlank()) {
+            throw new IllegalArgumentException("campaignId and status are required");
+        }
+        String encodedId = URLEncoder.encode(campaignId.trim(), StandardCharsets.UTF_8);
+        return executeMap("POST", "/api/merchant/v1/credits/campaigns/" + encodedId + "/transition",
+                null, Map.of("status", status), Map.of());
+    }
+
+    public static boolean verifyWebhookSignature(
+            String webhookSecret,
+            String timestamp,
+            String rawBody,
+            String signature,
+            long toleranceSeconds) {
+        return HmacSigner.verifyWebhookSignature(
+                webhookSecret,
+                timestamp,
+                rawBody,
+                signature,
+                toleranceSeconds,
+                Instant.now().getEpochSecond());
     }
 
     private Map<String, Object> executeMap(

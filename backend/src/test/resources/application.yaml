@@ -7,6 +7,7 @@ spring:
     hikari:
       maximum-pool-size: 25
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: create-drop
     show-sql: false
@@ -14,6 +15,11 @@ spring:
     enabled: false
 
 app:
+  cache:
+    balance-enabled: false
+  campaign:
+    worker-enabled: false
+    poll-interval-ms: 60000
   security:
     api-key-master-key: test-master-key-32-bytes-length!
     admin-token: test-admin-token
@@ -29,6 +35,9 @@ app:
     worker-enabled: false
     poll-interval-ms: 60000
     max-retries: 3
+  expiry:
+    worker-enabled: false
+    poll-interval-ms: 60000
   signer:
     base-url: http://localhost:3001
     service-token: test-signer-token
