@@ -4,6 +4,7 @@ import com.octapoint.core.audit.AuditService;
 import com.octapoint.core.security.AppUser;
 import com.octapoint.core.security.AppUserRepository;
 import com.octapoint.core.security.JwtService;
+import com.octapoint.core.security.PortalPrincipal;
 import com.octapoint.core.shared.ApiException;
 import com.octapoint.core.tenant.Tenant;
 import com.octapoint.core.tenant.TenantService;
@@ -14,6 +15,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
@@ -111,6 +114,11 @@ public class AuthController {
                     "REJECTED", "Wrong password", null);
             throw new ApiException(HttpStatus.UNAUTHORIZED.value(), "INVALID_CREDENTIALS", "Invalid email or password");
         }
+        if (!user.isEnabled()) {
+            auditService.log(user.getTenantId(), normalizedEmail, user.getRole(), "PORTAL_LOGIN", "USER", user.getId(),
+                    "REJECTED", "Account is disabled", null);
+            throw new ApiException(HttpStatus.UNAUTHORIZED.value(), "AUTH_ACCOUNT_DISABLED", "Account is disabled");
+        }
 
         String token = jwtService.generateToken(user);
         String tenantName = null;
@@ -133,6 +141,23 @@ public class AuthController {
         response.put("tenantName", tenantName);
         response.put("tenantStatus", tenantStatus);
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/api/portal/auth/logout")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> logout(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestParam(defaultValue = "false") boolean allSessions) {
+        String token = null;
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            token = authHeader.substring(7).trim();
+        }
+        JwtService.VerifiedJwt verified = jwtService.revokeToken(token, allSessions);
+        PortalPrincipal principal = verified.principal();
+        auditService.log(principal.tenantId(), principal.email(), principal.role(), "PORTAL_LOGOUT",
+                "USER", principal.userId(), "SUCCESS",
+                allSessions ? "Logged out all sessions" : "Logged out current session", null);
+        return ResponseEntity.ok(Map.of("loggedOut", true));
     }
 
     private String firstNonBlank(String primary, String fallback) {

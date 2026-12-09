@@ -1,5 +1,6 @@
 package com.octapoint.core.shared;
 
+import com.octapoint.core.security.RequestPathSanitizer;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,7 +15,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 @RestControllerAdvice
@@ -67,11 +67,6 @@ public class GlobalExceptionHandler {
     }
 
     private String resolveCorrelationId(HttpServletRequest request) {
-        Object attr = request.getAttribute("correlationId");
-        if (attr instanceof String s && !s.isBlank()) {
-            return s;
-        }
-        String header = request.getHeader("X-Correlation-Id");
-        return (header != null && !header.isBlank()) ? header : UUID.randomUUID().toString();
+        return RequestPathSanitizer.resolveCorrelationId(request);
     }
 }
