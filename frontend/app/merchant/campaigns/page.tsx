@@ -3,6 +3,17 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/autoStore';
+import {
+  campaignMinDates,
+  canScheduleCampaign,
+  defaultCampaignDraftWindow,
+  deriveCampaignListViewState,
+  isCampaignBusy,
+  isDraftPastStart,
+  setCampaignBusy,
+  validateCampaignMultiplier,
+  validateCampaignSchedule,
+} from '@/features/campaigns/contracts.mjs';
 
 type CampaignStatus = 'DRAFT' | 'SCHEDULED' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 
@@ -32,25 +43,16 @@ type CampaignDraft = {
   audience: string;
 };
 
-const localDateTime = (date: Date) => {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-};
-
-const initialDraft = (): CampaignDraft => {
-  const startsAt = new Date(Date.now() + 60 * 60_000);
-  const endsAt = new Date(startsAt.getTime() + 7 * 24 * 60 * 60_000);
-  return {
-    name: '',
-    startsAt: localDateTime(startsAt),
-    endsAt: localDateTime(endsAt),
-    totalBudgetPoints: '10000',
-    perCustomerCapPoints: '500',
-    perTransactionCapPoints: '100',
-    multiplier: '1.5',
-    audience: '',
-  };
-};
+const initialDraft = (): CampaignDraft => ({
+  name: '',
+  startsAt: '',
+  endsAt: '',
+  totalBudgetPoints: '10000',
+  perCustomerCapPoints: '500',
+  perTransactionCapPoints: '100',
+  multiplier: '1.5',
+  audience: '',
+});
 
 const statusLabels: Record<CampaignStatus, string> = {
   DRAFT: 'Bản nháp',
@@ -81,18 +83,23 @@ export default function MerchantCampaignsPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [draft, setDraft] = useState<CampaignDraft>(initialDraft);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [busyCampaign, setBusyCampaign] = useState<string | null>(null);
+  const [busyCampaigns, setBusyCampaigns] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [clock, setClock] = useState(0);
 
   const loadCampaigns = useCallback(async () => {
-    setError(null);
+    setLoading(true);
+    setLoadError(null);
     try {
-      setCampaigns(await apiFetch<Campaign[]>('/api/portal/campaigns'));
+      const data = await apiFetch<Campaign[]>('/api/portal/campaigns');
+      setCampaigns(data);
+      setHasLoaded(true);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Không thể tải chiến dịch.');
+      setLoadError(requestError instanceof Error ? requestError.message : 'Không thể tải chiến dịch.');
     } finally {
       setLoading(false);
     }
@@ -100,7 +107,19 @@ export default function MerchantCampaignsPage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => void loadCampaigns(), 0);
-    const initialClock = window.setTimeout(() => setClock(Date.now()), 0);
+    const initialClock = window.setTimeout(() => {
+      const nowMs = Date.now();
+      setClock(nowMs);
+      setDraft((prev) => {
+        if (prev.startsAt && prev.endsAt) return prev;
+        const defaults = defaultCampaignDraftWindow(nowMs);
+        return {
+          ...prev,
+          startsAt: prev.startsAt || defaults.startsAt,
+          endsAt: prev.endsAt || defaults.endsAt,
+        };
+      });
+    }, 0);
     const refreshClock = window.setInterval(() => setClock(Date.now()), 30_000);
     return () => {
       window.clearTimeout(timer);
@@ -117,9 +136,22 @@ export default function MerchantCampaignsPage() {
 
   const submitCampaign = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setSaving(true);
     setError(null);
     setMessage(null);
+    const scheduleValidation = validateCampaignSchedule(
+      { startsAt: draft.startsAt, endsAt: draft.endsAt },
+      Date.now(),
+    );
+    if (!scheduleValidation.ok) {
+      setError(scheduleValidation.error);
+      return;
+    }
+    const multiplierValidation = validateCampaignMultiplier(draft.multiplier);
+    if (!multiplierValidation.ok) {
+      setError(multiplierValidation.error);
+      return;
+    }
+    setSaving(true);
     try {
       await apiFetch<Campaign>('/api/portal/campaigns', {
         method: 'POST',
@@ -134,7 +166,7 @@ export default function MerchantCampaignsPage() {
           audienceCustomerIds: draft.audience.split(',').map((id) => id.trim()).filter(Boolean),
         }),
       });
-      setDraft(initialDraft());
+      setDraft({ ...initialDraft(), ...defaultCampaignDraftWindow(Date.now()) });
       setMessage('Đã tạo chiến dịch ở trạng thái bản nháp.');
       await loadCampaigns();
     } catch (requestError) {
@@ -146,7 +178,7 @@ export default function MerchantCampaignsPage() {
   };
 
   const transitionCampaign = async (campaign: Campaign, status: CampaignStatus) => {
-    setBusyCampaign(campaign.id);
+    setBusyCampaigns((prev) => setCampaignBusy(prev, campaign.id, true));
     setError(null);
     setMessage(null);
     try {
@@ -159,13 +191,21 @@ export default function MerchantCampaignsPage() {
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Không thể đổi trạng thái chiến dịch.');
     } finally {
-      setBusyCampaign(null);
+      setBusyCampaigns((prev) => setCampaignBusy(prev, campaign.id, false));
     }
   };
 
-  if (loading) return <div className="text-slate-500">Đang tải chiến dịch...</div>;
+  const listViewState = deriveCampaignListViewState({
+    loading,
+    hasLoaded,
+    loadError,
+    campaigns,
+  });
+
+  if (listViewState === 'loading') return <div className="text-slate-500">Đang tải chiến dịch...</div>;
 
   const now = clock;
+  const { startsAtMin, endsAtMin } = campaignMinDates(clock, draft.startsAt);
   const fieldClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20';
   const readOnly = role !== 'MERCHANT';
 
@@ -200,13 +240,39 @@ export default function MerchantCampaignsPage() {
             <h2 className="text-lg font-semibold text-slate-950">Danh sách chiến dịch</h2>
             <p className="text-sm text-slate-500">Còn {formatPoints(summary.remaining)} điểm trong ngân sách</p>
           </div>
-          {campaigns.length === 0 ? (
+          {listViewState === 'error' ? (
+            <div role="alert" className="border border-rose-200 bg-rose-50 px-6 py-8 text-center">
+              <h3 className="font-semibold text-rose-900">Không tải được danh sách chiến dịch</h3>
+              <p className="mt-2 text-sm text-rose-800">{loadError}</p>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void loadCampaigns()}
+                className="mt-4 inline-flex items-center rounded-md border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+              >
+                {loading ? 'Đang thử lại...' : 'Thử lại'}
+              </button>
+            </div>
+          ) : listViewState === 'empty' ? (
             <div className="border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
               <h3 className="font-semibold text-slate-900">Chưa có chiến dịch nào</h3>
               <p className="mt-2 text-sm text-slate-600">Tạo chiến dịch đầu tiên để bắt đầu thưởng điểm theo thời gian và nhóm khách hàng.</p>
             </div>
           ) : (
             <div className="overflow-hidden border border-slate-200 bg-white">
+              {loadError && (
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+                  <span>{loadError}</span>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void loadCampaigns()}
+                    className="rounded-md border border-rose-300 bg-white px-3 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              )}
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-left text-sm">
                   <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
@@ -220,9 +286,12 @@ export default function MerchantCampaignsPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {campaigns.map((campaign) => {
+                      const canSchedule = canScheduleCampaign(campaign, now);
+                      const draftPastStart = isDraftPastStart(campaign, now);
                       const canStart = campaign.status === 'SCHEDULED' && now >= new Date(campaign.startsAt).getTime();
                       const canComplete = campaign.status === 'ACTIVE' && now >= new Date(campaign.endsAt).getTime();
                       const canCancel = ['DRAFT', 'SCHEDULED', 'ACTIVE'].includes(campaign.status);
+                      const rowBusy = isCampaignBusy(busyCampaigns, campaign.id);
                       return (
                         <tr key={campaign.id}>
                           <td className="px-4 py-4 align-top">
@@ -246,26 +315,29 @@ export default function MerchantCampaignsPage() {
                             )}
                           </td>
                           <td className="px-4 py-4 align-top text-right">
-                            {!readOnly && campaign.status === 'DRAFT' && (
-                              <button type="button" disabled={busyCampaign === campaign.id} onClick={() => void transitionCampaign(campaign, 'SCHEDULED')}
+                            {!readOnly && canSchedule && (
+                              <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'SCHEDULED')}
                                 className="rounded-md border border-blue-300 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50">
                                 Lên lịch
                               </button>
                             )}
+                            {draftPastStart && (
+                              <span className="text-xs text-amber-700">Đã quá giờ bắt đầu</span>
+                            )}
                             {!readOnly && canStart && (
-                              <button type="button" disabled={busyCampaign === campaign.id} onClick={() => void transitionCampaign(campaign, 'ACTIVE')}
+                              <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'ACTIVE')}
                                 className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
                                 Bắt đầu
                               </button>
                             )}
                             {!readOnly && canComplete && (
-                              <button type="button" disabled={busyCampaign === campaign.id} onClick={() => void transitionCampaign(campaign, 'COMPLETED')}
+                              <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'COMPLETED')}
                                 className="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50 disabled:opacity-50">
                                 Kết thúc
                               </button>
                             )}
                             {!readOnly && canCancel && (
-                              <button type="button" disabled={busyCampaign === campaign.id} onClick={() => void transitionCampaign(campaign, 'CANCELLED')}
+                              <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'CANCELLED')}
                                 className="ml-2 rounded-md px-2 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50">
                                 Hủy
                               </button>
@@ -302,11 +374,11 @@ export default function MerchantCampaignsPage() {
             </label>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block text-xs font-semibold text-slate-700">Bắt đầu
-                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="datetime-local" required value={draft.startsAt}
+                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="datetime-local" required min={startsAtMin} value={draft.startsAt}
                   onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })} />
               </label>
               <label className="block text-xs font-semibold text-slate-700">Kết thúc
-                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="datetime-local" required value={draft.endsAt}
+                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="datetime-local" required min={endsAtMin} value={draft.endsAt}
                   onChange={(event) => setDraft({ ...draft, endsAt: event.target.value })} />
               </label>
             </div>
@@ -316,7 +388,7 @@ export default function MerchantCampaignsPage() {
                   onChange={(event) => setDraft({ ...draft, totalBudgetPoints: event.target.value })} />
               </label>
               <label className="block text-xs font-semibold text-slate-700">Hệ số thưởng
-                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="number" step="0.1" min="1.01" max="100" required value={draft.multiplier}
+                <input className={`${fieldClass} mt-1.5 text-slate-900`} type="number" step="any" min="1.0001" max="100" required value={draft.multiplier}
                   onChange={(event) => setDraft({ ...draft, multiplier: event.target.value })} />
               </label>
               <label className="block text-xs font-semibold text-slate-700">Giới hạn/khách

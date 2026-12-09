@@ -12,7 +12,8 @@ interface TenantBillingRow {
   subscriptionStatus: string;
   latestInvoiceId: string | null;
   currentPeriodEnd: string | null;
-  collectedAmountMinor: number;
+  collectedMinor?: number;
+  collectedAmountMinor?: number;
   currency: string;
 }
 
@@ -156,7 +157,7 @@ export default function AdminBillingPage() {
                       <td className="py-2.5 px-3 font-medium">{row.plan}</td>
                       <td className="py-2.5 px-3 text-xs">{row.subscriptionStatus}</td>
                       <td className="py-2.5 px-3 font-medium whitespace-nowrap">
-                        {formatMinorCurrency(row.collectedAmountMinor, row.currency)}
+                        {formatMinorCurrency(row.collectedMinor ?? row.collectedAmountMinor ?? 0, row.currency)}
                       </td>
                       <td className="py-2.5 px-3 font-mono text-xs text-slate-500 break-all">{row.latestInvoiceId ?? '-'}</td>
                     </tr>

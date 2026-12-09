@@ -33,8 +33,10 @@ interface IdentityLinkItem {
   id: string;
   provider: string;
   email: string | null;
-  suiAddress: string | null;
-  lastLoginAt: string | null;
+  suiZkLoginAddress?: string | null;
+  suiAddress?: string | null;
+  linkedAt?: string | null;
+  lastLoginAt?: string | null;
 }
 
 export default function MerchantSettingsPage() {
@@ -373,8 +375,13 @@ export default function MerchantSettingsPage() {
                     {id.provider} · {id.email ?? '-'}
                   </div>
                   <div className="font-mono text-slate-500">
-                    Sui Address: {id.suiAddress ?? 'Chưa derive qua Enoki'}
+                    Sui Address: {id.suiZkLoginAddress ?? id.suiAddress ?? 'Chưa derive qua Enoki'}
                   </div>
+                  {(id.linkedAt ?? id.lastLoginAt) && (
+                    <div className="text-slate-400">
+                      Liên kết: {new Date(id.linkedAt ?? id.lastLoginAt ?? '').toLocaleString('vi-VN')}
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"

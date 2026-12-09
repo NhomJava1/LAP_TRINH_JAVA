@@ -1435,6 +1435,134 @@ button:active,
   line-height: 1.6;
 }
 
+.portal-workspace--flat {
+  width: 100%;
+  margin-left: 0;
+}
+
+.topbar-left {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+
+.topbar-left .brand {
+  display: none;
+}
+
+.topbar-menu-btn {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid #dfe9e6;
+  border-radius: 10px;
+  color: #536c68;
+  background: #ffffffa8;
+  cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.topbar-menu-btn:hover,
+.topbar-menu-btn:focus-visible {
+  border-color: #a8d4c9;
+  color: #176c60;
+  background: #e6f3ee;
+}
+
+.topbar-menu-btn:focus-visible {
+  outline: 3px solid #56a99a;
+  outline-offset: 3px;
+}
+
+.portal-nav-menu {
+  position: absolute;
+  top: 61px;
+  left: clamp(22px, 4vw, 52px);
+  z-index: 10;
+  display: none;
+  width: min(320px, calc(100vw - 30px));
+  padding: 8px;
+  border: 1px solid #dfe9e6;
+  border-radius: 14px;
+  background: #f8fbfaf5;
+  box-shadow: 0 18px 45px #173d3620;
+  backdrop-filter: blur(20px) saturate(150%);
+}
+
+.portal-nav-menu.open {
+  display: block;
+}
+
+.portal-nav-dropdown {
+  display: grid;
+  gap: 3px;
+}
+
+.portal-nav-dropdown a,
+.portal-nav-logout {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 11px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: #607276;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 560;
+  text-align: left;
+  cursor: pointer;
+}
+
+.portal-nav-dropdown a:hover,
+.portal-nav-dropdown a:focus-visible,
+.portal-nav-logout:hover,
+.portal-nav-logout:focus-visible {
+  color: #315b56;
+  background: #ecf4f1;
+}
+
+.portal-nav-dropdown a[aria-current="page"] {
+  border-color: #d5e9e3;
+  color: #176c60;
+  background: #e6f3ee;
+  font-weight: 660;
+}
+
+.portal-nav-dropdown a svg,
+.portal-nav-logout svg {
+  color: #8a9c99;
+}
+
+@media (max-width: 680px) {
+  .portal-topbar {
+    padding: 0 15px;
+  }
+
+  .topbar-left .brand {
+    display: flex;
+    margin: 0;
+  }
+
+  .portal-breadcrumb {
+    display: none;
+  }
+
+  .portal-nav-menu {
+    top: 56px;
+    left: 15px;
+  }
+}
+
+@media (max-width: 460px) {
+  .topbar-left .brand span {
+    display: none;
+  }
+}
+
 @media (max-width: 1050px) {
   .public-content {
     grid-template-columns: minmax(0, 0.9fr) minmax(360px, 1.1fr);
