@@ -146,6 +146,90 @@ class CampaignServiceTest {
     }
 
     @Test
+    void creatingCampaignWithPastOrCurrentStartTimeIsRejected() {
+        Instant now = Instant.parse("2026-06-01T12:00:00Z");
+
+        ApiException past = assertThrows(ApiException.class, () -> campaignService.create(
+                tenantId,
+                new CreateCampaignCommand(
+                        "Past start",
+                        now.minusSeconds(1),
+                        now.plusSeconds(3600),
+                        1_000,
+                        500,
+                        new BigDecimal("2.0"),
+                        100,
+                        List.of()),
+                now));
+        assertEquals(400, past.getStatus());
+        assertEquals("INVALID_CAMPAIGN", past.getErrorCode());
+
+        ApiException current = assertThrows(ApiException.class, () -> campaignService.create(
+                tenantId,
+                new CreateCampaignCommand(
+                        "Current start",
+                        now,
+                        now.plusSeconds(3600),
+                        1_000,
+                        500,
+                        new BigDecimal("2.0"),
+                        100,
+                        List.of()),
+                now));
+        assertEquals(400, current.getStatus());
+        assertEquals("INVALID_CAMPAIGN", current.getErrorCode());
+
+        Campaign future = campaignService.create(
+                tenantId,
+                new CreateCampaignCommand(
+                        "Future start",
+                        now.plusSeconds(1),
+                        now.plusSeconds(3600),
+                        1_000,
+                        500,
+                        new BigDecimal("2.0"),
+                        100,
+                        List.of()),
+                now);
+        assertEquals(CampaignStatus.DRAFT, future.getStatus());
+    }
+
+    @Test
+    void creatingCampaignRejectsMultiplierThatRoundsToOneAndAcceptsValidScale4Multiplier() {
+        Instant now = Instant.parse("2026-06-01T12:00:00Z");
+
+        ApiException roundsToOne = assertThrows(ApiException.class, () -> campaignService.create(
+                tenantId,
+                new CreateCampaignCommand(
+                        "Rounds to one",
+                        now.plusSeconds(60),
+                        now.plusSeconds(3600),
+                        1_000,
+                        500,
+                        new BigDecimal("1.00001"),
+                        100,
+                        List.of()),
+                now));
+        assertEquals(400, roundsToOne.getStatus());
+        assertEquals("INVALID_CAMPAIGN", roundsToOne.getErrorCode());
+
+        Campaign accepted = campaignService.create(
+                tenantId,
+                new CreateCampaignCommand(
+                        "Valid scale 4",
+                        now.plusSeconds(60),
+                        now.plusSeconds(3600),
+                        1_000,
+                        500,
+                        new BigDecimal("1.0001"),
+                        100,
+                        List.of()),
+                now);
+        assertEquals(CampaignStatus.DRAFT, accepted.getStatus());
+        assertEquals(new BigDecimal("1.0001"), accepted.getMultiplier());
+    }
+
+    @Test
     void campaignReadsAndReservationsAreTenantScoped() {
         Campaign campaign = createCampaign(tenantId, 1_000, 500, new BigDecimal("2.0"), List.of());
         activate(campaign);
