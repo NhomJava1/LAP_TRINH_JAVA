@@ -29,6 +29,8 @@ export default function ApiKeysPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
+  const [snippetTab, setSnippetTab] = useState<'sdk' | 'mcp'>('sdk');
   const guide = integrationGuide();
 
   const loadKeys = async () => {
@@ -114,10 +116,12 @@ export default function ApiKeysPage() {
     }
   };
 
-  const copyText = async (value: string) => {
+  const copyText = async (value: string, label = 'Đã sao chép') => {
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(value);
+        setCopiedLabel(label);
+        window.setTimeout(() => setCopiedLabel(null), 2000);
         return;
       }
     } catch {
@@ -132,7 +136,10 @@ export default function ApiKeysPage() {
       textarea.select();
       const copied = document.execCommand('copy');
       document.body.removeChild(textarea);
-      if (!copied) {
+      if (copied) {
+        setCopiedLabel(label);
+        window.setTimeout(() => setCopiedLabel(null), 2000);
+      } else {
         setError('Trình duyệt không cho phép sao chép tự động. Vui lòng chọn và sao chép thủ công.');
       }
     } catch {
@@ -143,11 +150,17 @@ export default function ApiKeysPage() {
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Quản lý API Key</h1>
+        <h1 className="text-2xl font-bold text-slate-900">API Key &amp; Kết nối hệ thống</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Tạo, xoay vòng (rotate) và thu hồi cặp khóa dùng cho SDK / HMAC API (<code className="font-mono">X-OP-Key</code>).
+          Tạo khóa kết nối để máy POS, website bán hàng hoặc trợ lý AI (MCP) tự động tích/đổi điểm cho cửa hàng của bạn.
         </p>
       </div>
+
+      {copiedLabel && (
+        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
+          ✓ {copiedLabel} vào bộ nhớ tạm.
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -174,8 +187,8 @@ export default function ApiKeysPage() {
               onChange={(e) => setScopes(e.target.value as 'ISSUE,REDEEM,READ' | 'READ')}
               className="w-full sm:w-auto min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
             >
-              <option value="ISSUE,REDEEM,READ">ISSUE,REDEEM,READ (POS / Full SDK)</option>
-              <option value="READ">READ Only (AI Assistant / MCP)</option>
+              <option value="ISSUE,REDEEM,READ">POS / Website bán hàng — Cấp, Đổi &amp; Xem điểm (ISSUE,REDEEM,READ)</option>
+              <option value="READ">Chỉ xem báo cáo / Trợ lý AI an toàn (READ)</option>
             </select>
             <button
               type="submit"
@@ -216,7 +229,7 @@ export default function ApiKeysPage() {
               />
               <button
                 type="button"
-                onClick={() => copyText(createdSecret.apiKey)}
+                onClick={() => void copyText(createdSecret.apiKey, 'Đã sao chép API Key')}
                 className="shrink-0 self-start sm:self-auto px-3 py-1.5 bg-blue-600 text-white rounded text-xs font-medium"
               >
                 Copy Key
@@ -232,12 +245,41 @@ export default function ApiKeysPage() {
               />
               <button
                 type="button"
-                onClick={() => copyText(createdSecret.apiSecret)}
+                onClick={() => void copyText(createdSecret.apiSecret, 'Đã sao chép API Secret')}
                 className="shrink-0 self-start sm:self-auto px-3 py-1.5 bg-blue-600 text-white rounded text-xs font-medium"
               >
                 Copy Secret
               </button>
             </div>
+          </div>
+
+          <div className="pt-2 border-t border-amber-200 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-amber-950">Dùng ngay trong 1 phút (đã điền sẵn Key vừa tạo):</span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSnippetTab('sdk')}
+                  className={`px-2.5 py-1 rounded text-xs font-medium ${snippetTab === 'sdk' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-amber-300'}`}
+                >
+                  Backend / POS (SDK)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSnippetTab('mcp')}
+                  className={`px-2.5 py-1 rounded text-xs font-medium ${snippetTab === 'mcp' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-amber-300'}`}
+                >
+                  Trợ lý AI (MCP)
+                </button>
+              </div>
+            </div>
+            <pre className="p-3 bg-slate-900 text-slate-100 rounded text-xs max-w-full overflow-x-auto">
+              <code>
+                {snippetTab === 'sdk'
+                  ? `import { OctaPointClient } from '@octapoint/sdk';\nconst client = new OctaPointClient({\n  baseUrl: 'http://localhost:8080',\n  apiKey: '${createdSecret.apiKey}',\n  apiSecret: process.env.OCTAPOINT_API_SECRET!,\n});\nconst balance = await client.balance('0901234567');`
+                  : `$env:OCTAPOINT_BASE_URL = "http://localhost:8080"\n$env:OCTAPOINT_API_KEY = "${createdSecret.apiKey}"\n$env:OCTAPOINT_API_SECRET = "<DAN_API_SECRET_VAO_DAY>"\nnpm --prefix mcp-server start`}
+              </code>
+            </pre>
           </div>
         </div>
       )}

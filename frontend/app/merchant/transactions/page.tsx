@@ -130,10 +130,10 @@ export default function MerchantTransactionsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <p className="text-sm font-medium text-teal-700">Merchant Portal</p>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">Tạo giao dịch điểm</h1>
+        <p className="text-sm font-medium text-teal-700">Cổng cửa hàng</p>
+        <h1 className="mt-1 text-2xl font-bold text-slate-900">Tích &amp; đổi điểm cho khách hàng</h1>
         <p className="mt-2 text-sm text-slate-600">
-          Giao dịch được ghi vào sổ cái trước; Signer sẽ settlement lên Sui bất đồng bộ.
+          Nhập mã khách hàng (hoặc số điện thoại) và giá trị hóa đơn để cấp điểm thưởng hoặc đổi điểm giảm giá ngay tại quầy.
         </p>
       </div>
 
@@ -189,28 +189,45 @@ export default function MerchantTransactionsPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <fieldset disabled={!canTransact || submitting || pending !== null} className="space-y-4 disabled:opacity-70">
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-slate-700">Customer ID</span>
+              <span className="text-sm font-medium text-slate-700">Mã khách hàng / Số điện thoại</span>
               <input
                 required
                 value={pending?.customerId ?? customerId}
                 onChange={(event) => setCustomerId(event.target.value)}
-                placeholder="CUST-001"
+                placeholder="VD: 0901234567 hoặc CUST-001"
                 autoComplete="off"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
               />
             </label>
 
-            <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-slate-700">Order / Business Transaction ID</span>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="tx-order-id" className="text-sm font-medium text-slate-700">
+                  Mã hóa đơn / Giao dịch
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const now = new Date();
+                    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+                    const suffix = String(Math.floor(1000 + Math.random() * 9000));
+                    setOrderId(`HD-${ymd}-${suffix}`);
+                  }}
+                  className="text-xs font-semibold text-teal-700 hover:underline disabled:opacity-50"
+                >
+                  Tự tạo mã hóa đơn
+                </button>
+              </div>
               <input
+                id="tx-order-id"
                 required
                 value={pending?.orderId ?? orderId}
                 onChange={(event) => setOrderId(event.target.value)}
-                placeholder="ORD-2026-001"
+                placeholder="VD: HD-2026-001 (hoặc bấm Tự tạo mã)"
                 autoComplete="off"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
               />
-            </label>
+            </div>
 
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-slate-700">{amountLabel}</span>

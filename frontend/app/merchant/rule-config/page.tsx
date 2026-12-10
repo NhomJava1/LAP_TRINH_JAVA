@@ -55,6 +55,60 @@ export default function RuleConfigPage() {
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const rulePresets = [
+    {
+      name: 'Quán cà phê / F&B',
+      desc: '10.000đ = 1 điểm · 1 điểm = 500đ · Hạn 180 ngày',
+      values: {
+        earnRate: 10000,
+        redeemRate: 500,
+        pointExpiryDays: 180,
+        silverThresholdPoints: 200,
+        goldThresholdPoints: 800,
+        silverMultiplier: 1.2,
+        goldMultiplier: 1.5,
+      },
+    },
+    {
+      name: 'Cửa hàng bán lẻ',
+      desc: '1.000đ = 1 điểm · 1 điểm = 10đ · Hạn 365 ngày',
+      values: {
+        earnRate: 1000,
+        redeemRate: 10,
+        pointExpiryDays: 365,
+        silverThresholdPoints: 500,
+        goldThresholdPoints: 2000,
+        silverMultiplier: 1.2,
+        goldMultiplier: 1.5,
+      },
+    },
+    {
+      name: 'Bán hàng giá trị cao',
+      desc: '50.000đ = 1 điểm · 1 điểm = 1.000đ · Hạn 365 ngày',
+      values: {
+        earnRate: 50000,
+        redeemRate: 1000,
+        pointExpiryDays: 365,
+        silverThresholdPoints: 100,
+        goldThresholdPoints: 500,
+        silverMultiplier: 1.25,
+        goldMultiplier: 1.5,
+      },
+    },
+  ];
+
+  const applyPreset = (preset: (typeof rulePresets)[number]) => {
+    setEarnRate(preset.values.earnRate);
+    setRedeemRate(preset.values.redeemRate);
+    setPointExpiryDays(preset.values.pointExpiryDays);
+    setSilverThresholdPoints(preset.values.silverThresholdPoints);
+    setGoldThresholdPoints(preset.values.goldThresholdPoints);
+    setSilverMultiplier(preset.values.silverMultiplier);
+    setGoldMultiplier(preset.values.goldMultiplier);
+    setSavedMsg(`Đã điền nhanh mẫu "${preset.name}". Hãy kiểm tra ví dụ tính điểm bên dưới rồi bấm Lưu cấu hình.`);
+    setError(null);
+  };
+
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -140,11 +194,32 @@ export default function RuleConfigPage() {
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Cấu hình Rule, Hạn điểm &amp; Hạng thành viên (FR-18)</h1>
+        <h1 className="text-2xl font-bold text-slate-900">Cấu hình quy tắc tích điểm &amp; hạng thành viên</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Quy định tỷ lệ quy đổi điểm, hạn sử dụng và hệ số nhân cho hạng Silver / Gold.
+          Chọn nhanh mẫu có sẵn theo mô hình cửa hàng hoặc tự điều chỉnh tỷ lệ tích điểm, hạn sử dụng và ưu đãi hạng Bạc / Vàng.
         </p>
       </div>
+
+      {!readOnly && (
+        <section className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Chọn nhanh mẫu cấu hình gợi ý
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {rulePresets.map((preset) => (
+              <button
+                key={preset.name}
+                type="button"
+                onClick={() => applyPreset(preset)}
+                className="text-left rounded-lg border border-slate-200 bg-white p-3 hover:border-teal-500 hover:bg-teal-50/40 transition-colors"
+              >
+                <div className="text-sm font-semibold text-slate-900">{preset.name}</div>
+                <div className="text-xs text-slate-500 mt-0.5">{preset.desc}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {savedMsg && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-sm">

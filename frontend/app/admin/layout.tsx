@@ -103,7 +103,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     <>
       <div>
         <div className="admin-drawer-header">
-          <Link href="/" className="brand" onClick={onNavigate}>
+          <Link href="/admin" className="brand" onClick={onNavigate}>
             <BrandMark />
             <span>OctaPoint</span>
           </Link>

@@ -131,11 +131,78 @@ export default function AdminMonitoringPage() {
               )}
             </div>
 
-            <div className="min-w-0 bg-white border border-slate-200 rounded-md p-5 space-y-2 text-sm">
-              <h2 className="font-semibold text-slate-900">Bộ đếm Hệ thống & Bộ nhớ đệm</h2>
-              <pre className="bg-slate-50 border border-slate-200 rounded p-3 text-xs min-w-0 max-w-full overflow-x-auto overflow-y-auto max-h-60 whitespace-pre-wrap break-words">
-                {JSON.stringify(data.counters, null, 2)}
-              </pre>
+            <div className="min-w-0 bg-white border border-slate-200 rounded-md p-5 space-y-3 text-sm">
+              <h2 className="font-semibold text-slate-900">Bộ đếm Hệ thống &amp; Bộ nhớ đệm</h2>
+              {(() => {
+                const counters = (data.counters ?? {}) as Record<string, unknown>;
+                const num = (key: string) => {
+                  const val = Number(counters[key] ?? 0);
+                  return Number.isFinite(val) ? val : 0;
+                };
+                const issued = num('creditsIssuedCount');
+                const redeemed = num('creditsRedeemedCount');
+                const settled = num('settlementSettledCount');
+                const failed = num('settlementFailedCount');
+                const avgMs = num('settlementAvgDurationMs');
+                const hmacRejected = num('hmacRejectedCount');
+                const anomalies = num('anomaliesDetectedCount');
+                const cacheHits = num('balanceCacheHitsCount');
+                const cacheMisses = num('balanceCacheMissesCount');
+                const cacheTotal = cacheHits + cacheMisses;
+                const cacheValue =
+                  cacheTotal > 0
+                    ? `${cacheHits.toLocaleString()} / ${cacheMisses.toLocaleString()} (${Math.round((cacheHits * 100) / cacheTotal)}%)`
+                    : `${cacheHits.toLocaleString()} / ${cacheMisses.toLocaleString()}`;
+
+                const counterCards = [
+                  { label: 'Cấp điểm (Issue)', value: issued.toLocaleString(), tone: 'text-slate-900' },
+                  { label: 'Đổi điểm (Redeem)', value: redeemed.toLocaleString(), tone: 'text-slate-900' },
+                  { label: 'Đồng bộ Sui thành công', value: settled.toLocaleString(), tone: 'text-emerald-700' },
+                  {
+                    label: 'Đồng bộ thất bại (tích lũy)',
+                    value: failed.toLocaleString(),
+                    tone: failed > 0 ? 'text-red-700' : 'text-slate-700',
+                  },
+                  {
+                    label: 'Thời gian đồng bộ TB',
+                    value: `${avgMs.toLocaleString('en-US', { maximumFractionDigits: 1 })} ms`,
+                    tone: 'text-slate-900',
+                  },
+                  {
+                    label: 'Request HMAC bị từ chối',
+                    value: hmacRejected.toLocaleString(),
+                    tone: hmacRejected > 0 ? 'text-amber-700' : 'text-slate-700',
+                  },
+                  {
+                    label: 'Cảnh báo bất thường',
+                    value: anomalies.toLocaleString(),
+                    tone: anomalies > 0 ? 'text-amber-700' : 'text-slate-700',
+                  },
+                  { label: 'Cache số dư (Hit / Miss)', value: cacheValue, tone: 'text-slate-900' },
+                ];
+
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {counterCards.map((card) => (
+                      <div
+                        key={card.label}
+                        className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/70 p-3"
+                      >
+                        <div className="text-[11px] font-medium text-slate-500 break-words">{card.label}</div>
+                        <div className={`mt-1 text-base font-bold break-words ${card.tone}`}>{card.value}</div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+              <details className="pt-2 border-t border-slate-100">
+                <summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-slate-700">
+                  Xem JSON kỹ thuật
+                </summary>
+                <pre className="mt-2 bg-slate-50 border border-slate-200 rounded p-3 text-xs min-w-0 max-w-full overflow-x-auto overflow-y-auto max-h-60 whitespace-pre-wrap break-words">
+                  {JSON.stringify(data.counters, null, 2)}
+                </pre>
+              </details>
             </div>
           </div>
         </>

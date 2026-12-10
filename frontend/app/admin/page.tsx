@@ -179,9 +179,6 @@ export default function AdminDashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Admin Dashboard &amp; Sui Settlement</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Giám sát hệ thống OctaPoint, Outbox Settlement Worker, Đối soát On-chain (FR-29) &amp; Neo Hash (FR-30).
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {dashboard && (
@@ -268,7 +265,7 @@ export default function AdminDashboardPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="min-w-0 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
           <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-sm text-slate-700">Đối soát On-Chain vs DB (FR-29)</span>
+            <span className="font-semibold text-sm text-slate-700">Đối soát On-Chain vs DB</span>
             <button
               onClick={handleRunReconcile}
               disabled={busyAction !== null}
@@ -357,11 +354,10 @@ export default function AdminDashboardPage() {
                   setFilterStatus(st);
                   loadData(st);
                 }}
-                className={`admin-settlement-filter px-3 py-1 rounded-md font-medium ${
-                  filterStatus === st
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-white border border-slate-300 text-slate-700'
-                }`}
+                className={`admin-settlement-filter px-3 py-1 rounded-md font-medium ${filterStatus === st
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-white border border-slate-300 text-slate-700'
+                  }`}
               >
                 {st || 'Tất cả'}
               </button>
@@ -382,13 +378,12 @@ export default function AdminDashboardPage() {
                       <strong>{s.id}</strong>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                        s.status === 'SETTLED'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : s.status === 'PENDING' || s.status === 'PAUSED_GAS_QUOTA'
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-red-100 text-red-700'
-                      }`}
+                      className={`px-2 py-0.5 rounded text-xs font-semibold ${s.status === 'SETTLED'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : s.status === 'PENDING' || s.status === 'PAUSED_GAS_QUOTA'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-red-100 text-red-700'
+                        }`}
                     >
                       {s.status}
                     </span>
@@ -472,13 +467,12 @@ export default function AdminDashboardPage() {
                       <td className="p-4 font-mono text-xs">{s.gasUsedMist ?? '-'}</td>
                       <td className="p-4">
                         <span
-                          className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                            s.status === 'SETTLED'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : s.status === 'PENDING' || s.status === 'PAUSED_GAS_QUOTA'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-red-100 text-red-700'
-                          }`}
+                          className={`px-2 py-0.5 rounded text-xs font-semibold ${s.status === 'SETTLED'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : s.status === 'PENDING' || s.status === 'PAUSED_GAS_QUOTA'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-red-100 text-red-700'
+                            }`}
                         >
                           {s.status}
                         </span>
