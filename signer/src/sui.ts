@@ -256,8 +256,8 @@ async function findOwnedCreditAccount(tenantId: string, customerId: string): Pro
     for (const object of page.objects) {
       const json = (object as unknown as { json?: Record<string, unknown> | null }).json;
       if (!json ||
-        String(json.tenant_id ?? json.tenantId ?? '') !== tenantId ||
-        String(json.customer_id ?? json.customerId ?? '') !== customerId) {
+        vectorText(json.tenant_id ?? json.tenantId) !== tenantId ||
+        vectorText(json.customer_id ?? json.customerId) !== customerId) {
         continue;
       }
       if (found) {
@@ -331,8 +331,23 @@ export async function createAccount(
   };
 }
 
-function vectorText(value: unknown): string {
-  if (typeof value === 'string') return value;
+export function vectorText(value: unknown): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length >= 4 && trimmed.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) {
+      const buf = Buffer.from(trimmed, 'base64');
+      if (buf.toString('base64') === trimmed) {
+        const decoded = buf.toString('utf8');
+        const roundTrip = Buffer.from(decoded, 'utf8');
+        const isPrintableUtf8 =
+          roundTrip.equals(buf) && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]/.test(decoded);
+        if (isPrintableUtf8) {
+          return decoded;
+        }
+      }
+    }
+    return value;
+  }
   if (Array.isArray(value) && value.every((item) => Number.isInteger(item) && item >= 0 && item <= 255)) {
     return Buffer.from(value).toString('utf8');
   }
