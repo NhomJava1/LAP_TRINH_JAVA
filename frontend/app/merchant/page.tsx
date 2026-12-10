@@ -77,19 +77,20 @@ export default function MerchantDashboardPage() {
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">
             Xin chào, {data.tenant.name}
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-500 mt-1 break-all">
             Mã Tenant: <code className="font-mono text-slate-700">{data.tenant.id}</code>
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-800">
             Settlement Mode: {data.stats.settlementMode}
           </span>
           <button
+            type="button"
             onClick={loadDashboard}
             className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
           >
@@ -105,31 +106,31 @@ export default function MerchantDashboardPage() {
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-medium text-slate-500 uppercase">Điểm đang lưu hành</div>
-          <div className="text-3xl font-bold text-blue-600 mt-2">
+          <div className="text-3xl font-bold text-blue-600 mt-2 break-words">
             {data.stats.circulatingPoints.toLocaleString()}
           </div>
           <div className="text-xs text-slate-400 mt-1">{data.stats.totalCustomers} khách hàng</div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-medium text-slate-500 uppercase">Tổng điểm đã cấp (Issue)</div>
-          <div className="text-3xl font-bold text-emerald-600 mt-2">
+          <div className="text-3xl font-bold text-emerald-600 mt-2 break-words">
             +{data.stats.totalIssuedPoints.toLocaleString()}
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-medium text-slate-500 uppercase">Tổng điểm đã đổi (Redeem)</div>
-          <div className="text-3xl font-bold text-purple-600 mt-2">
+          <div className="text-3xl font-bold text-purple-600 mt-2 break-words">
             -{data.stats.totalRedeemedPoints.toLocaleString()}
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-medium text-slate-500 uppercase">API Key đang hoạt động</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">{data.activeApiKeys}</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2 break-words">{data.activeApiKeys}</div>
           <Link href="/merchant/api-keys" className="text-xs text-blue-600 hover:underline mt-1 inline-block">
             Quản lý API Key →
           </Link>
@@ -137,8 +138,8 @@ export default function MerchantDashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
-          <div className="flex items-center justify-between">
+        <div className="min-w-0 bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-slate-900">Rule Tích &amp; Đổi điểm hiện tại</h2>
             <Link href="/merchant/rule-config" className="text-xs text-blue-600 hover:underline">
               Chỉnh sửa
@@ -154,14 +155,14 @@ export default function MerchantDashboardPage() {
           </div>
         </div>
 
-        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
-          <div className="flex items-center justify-between">
+        <div className="min-w-0 bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-slate-900">Trạng thái Sui Settlement</h2>
             <Link href="/merchant/history" className="text-xs text-blue-600 hover:underline">
               Xem chi tiết
             </Link>
           </div>
-          <div className="flex gap-4 text-sm">
+          <div className="flex flex-wrap gap-2 sm:gap-3 text-sm">
             <span className="px-3 py-1 rounded bg-emerald-50 text-emerald-700 font-medium">
               SETTLED: {data.stats.settledSettlements}
             </span>

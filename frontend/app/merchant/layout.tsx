@@ -43,11 +43,19 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
   const pathname = usePathname();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [prevPathname, setPrevPathname] = useState(pathname);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
+    if (menuOpen) {
+      setMenuOpen(false);
+    }
+  }
+
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
+    function handlePointerDown(event: PointerEvent) {
       const target = event.target as Node | null;
       if (!target) return;
       if (
@@ -61,14 +69,15 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setMenuOpen(false);
+        menuButtonRef.current?.focus();
       }
     }
     if (menuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('pointerdown', handlePointerDown);
       document.addEventListener('keydown', handleKeyDown);
     }
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [menuOpen]);
@@ -101,6 +110,7 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
   const statusBadge = tenantStatusBadge(tenantStatus);
   const showStatusNotice = role === 'MERCHANT' && tenantStatus !== 'APPROVED';
   const handleLogout = () => {
+    setMenuOpen(false);
     logout();
     router.push('/login');
   };
@@ -111,69 +121,90 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
       <div className="portal-workspace portal-workspace--flat">
         <header className="portal-topbar">
           <div className="topbar-left">
-            <Link href="/" className="brand"><BrandMark /><span>OctaPoint</span></Link>
-            <button
-              ref={menuButtonRef}
-              type="button"
-              className="topbar-menu-btn"
-              aria-label="Mở menu điều hướng"
-              aria-expanded={menuOpen}
-              aria-haspopup="menu"
-              aria-controls="portal-nav-menu"
-              onClick={() => setMenuOpen((v) => !v)}
-            >
-              {menuOpen ? <X size={20} strokeWidth={2} aria-hidden="true" /> : <Menu size={20} strokeWidth={2} aria-hidden="true" />}
-            </button>
-            <div className="portal-breadcrumb"><span>Doanh nghiệp</span><span className="breadcrumb-divider">/</span><strong>{currentTitle}</strong></div>
+            <div className="portal-topbar-menu-anchor">
+              <button
+                ref={menuButtonRef}
+                type="button"
+                className="topbar-menu-btn"
+                aria-label="Mở menu điều hướng"
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                aria-controls="portal-nav-menu"
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                {menuOpen ? <X size={20} strokeWidth={2} aria-hidden="true" /> : <Menu size={20} strokeWidth={2} aria-hidden="true" />}
+              </button>
+              <div
+                ref={menuRef}
+                id="portal-nav-menu"
+                className={`portal-nav-menu ${menuOpen ? 'open' : ''}`}
+                hidden={!menuOpen}
+                role="menu"
+                aria-label="Điều hướng doanh nghiệp"
+              >
+                <nav className="portal-nav-dropdown" aria-label="Điều hướng doanh nghiệp">
+                  {visibleItems.map((item) => {
+                    const active = pathname === item.href;
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        role="menuitem"
+                        aria-current={active ? 'page' : undefined}
+                        onClick={closeMenu}
+                      >
+                        <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+                        <span>{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                  <button role="menuitem" type="button" className="portal-nav-logout" onClick={handleLogout}>
+                    <LogOut size={16} aria-hidden="true" /><span>Đăng xuất</span>
+                  </button>
+                </nav>
+              </div>
+            </div>
+            <Link href="/" className="brand" aria-label="OctaPoint trang chủ">
+              <BrandMark />
+              <span>OctaPoint</span>
+            </Link>
+            <div className="portal-breadcrumb">
+              <span>Doanh nghiệp</span>
+              <span className="breadcrumb-divider">/</span>
+              <strong>{currentTitle}</strong>
+            </div>
           </div>
           <div className="portal-user">
             <span className="user-avatar">{(email || 'M').slice(0, 1).toUpperCase()}</span>
-            <span className="user-details"><strong>{email}</strong><small>{role === 'STAFF' ? 'Nhân viên' : 'Chủ doanh nghiệp'}</small></span>
-            <div className={`sidebar-status ${accountStatus.className} status-${statusBadge}`} title={tenantStatus ? `Tenant status: ${tenantStatus}` : 'Tenant status unavailable'}>
-              <span>{accountStatus.label}</span>
+            <span className="user-details">
+              <strong>{email}</strong>
+              <small>{role === 'STAFF' ? 'Nhân viên' : 'Chủ doanh nghiệp'}</small>
+            </span>
+            <div
+              className={`sidebar-status ${accountStatus.className} status-${statusBadge}`}
+              title={tenantStatus ? `Tenant status: ${tenantStatus}` : 'Tenant status unavailable'}
+            >
               <span className="status-dot" />
+              <span>{accountStatus.label}</span>
             </div>
           </div>
         </header>
-        <div
-          ref={menuRef}
-          id="portal-nav-menu"
-          className={`portal-nav-menu ${menuOpen ? 'open' : ''}`}
-          role="menu"
-          aria-label="Điều hướng doanh nghiệp"
-        >
-          <nav className="portal-nav-dropdown" aria-label="Điều hướng doanh nghiệp">
-            {visibleItems.map((item) => {
-              const active = pathname === item.href;
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  role="menuitem"
-                  aria-current={active ? 'page' : undefined}
-                  onClick={closeMenu}
-                >
-                  <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-            <button role="menuitem" type="button" className="portal-nav-logout" onClick={handleLogout}>
-              <LogOut size={16} aria-hidden="true" /><span>Đăng xuất</span>
-            </button>
-          </nav>
-        </div>
         {showStatusNotice && (
-          <div role="status" className="portal-notice mx-auto mt-2 max-w-3xl rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-            {tenantStatusNotice(tenantStatus)}
+          <div className="portal-notice-wrap">
+            <div role="status" className="portal-notice rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              {tenantStatusNotice(tenantStatus)}
+            </div>
           </div>
         )}
-        <Link href="/" className="portal-help-strip" aria-label="Về OctaPoint">
-          <CircleHelp size={15} aria-hidden="true" />
-          <span>OctaPoint</span>
-        </Link>
         <main className="portal-main">{children}</main>
+        <footer className="portal-footer">
+          <span>OctaPoint Merchant Portal</span>
+          <Link href="/" className="portal-footer-link">
+            <CircleHelp size={15} aria-hidden="true" />
+            <span>Về trang chủ OctaPoint</span>
+          </Link>
+        </footer>
       </div>
     </div>
   );

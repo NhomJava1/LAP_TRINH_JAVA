@@ -86,20 +86,20 @@ export default function AdminAuditLogsPage() {
           <button
             type="button"
             onClick={() => void exportLogs('csv')}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
+            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
           >
             Xuất CSV
           </button>
           <button
             type="button"
             onClick={() => void exportLogs('json')}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
+            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
           >
             Xuất JSON
           </button>
           <button
             onClick={loadLogs}
-            className="admin-audit-refresh px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
+            className="admin-audit-refresh min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
           >
             Làm mới
           </button>
@@ -172,7 +172,7 @@ export default function AdminAuditLogsPage() {
         aria-label="Bảng nhật ký kiểm toán"
         tabIndex={0}
       >
-        <table className="w-full text-left text-xs">
+        <table className="w-full min-w-[760px] text-left text-xs">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
             <tr>
               <th className="p-3.5 font-semibold">Thời gian</th>

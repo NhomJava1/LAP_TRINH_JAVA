@@ -179,7 +179,7 @@ function MerchantBillingContent() {
           <h1 className="mt-1 text-2xl font-bold text-slate-900">Gói dịch vụ &amp; thanh toán</h1>
           <p className="mt-2 text-sm text-slate-600">Phí tạm tính và trạng thái Stripe được hiển thị tách biệt; chỉ webhook từ Core xác nhận entitlement.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={busy}
@@ -244,27 +244,133 @@ function MerchantBillingContent() {
       </section>
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-xs text-slate-500">Phí cơ bản (ước tính)</p><p className="mt-2 text-xl font-bold text-slate-900">{formatVnd(billing.baseFeeVnd)}</p></div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-xs text-slate-500">Phí sử dụng (ước tính)</p><p className="mt-2 text-xl font-bold text-slate-900">{formatVnd(billing.usageFeeVnd)}</p><p className="mt-1 text-xs text-slate-500">{billing.monthlyTransactions.toLocaleString('vi-VN')} giao dịch</p></div>
-        <div className="rounded-xl border border-blue-200 bg-blue-50 p-5 shadow-sm"><p className="text-xs text-blue-700">Tổng tạm tính, chưa phải đã thu</p><p className="mt-2 text-xl font-bold text-blue-950">{formatVnd(billing.totalInvoiceVnd)}</p></div>
+        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-xs text-slate-500">Phí cơ bản (ước tính)</p><p className="mt-2 text-xl font-bold text-slate-900 break-words">{formatVnd(billing.baseFeeVnd)}</p></div>
+        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-xs text-slate-500">Phí sử dụng (ước tính)</p><p className="mt-2 text-xl font-bold text-slate-900 break-words">{formatVnd(billing.usageFeeVnd)}</p><p className="mt-1 text-xs text-slate-500">{billing.monthlyTransactions.toLocaleString('vi-VN')} giao dịch</p></div>
+        <div className="min-w-0 rounded-xl border border-blue-200 bg-blue-50 p-5 shadow-sm"><p className="text-xs text-blue-700">Tổng tạm tính, chưa phải đã thu</p><p className="mt-2 text-xl font-bold text-blue-950 break-words">{formatVnd(billing.totalInvoiceVnd)}</p></div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <h2 className="text-lg font-semibold text-slate-900">Hóa đơn Stripe</h2>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm"><thead><tr><th className="p-3">Invoice ID</th><th className="p-3">Trạng thái</th><th className="p-3">Số tiền</th><th className="p-3">Thời gian</th><th className="p-3">Liên kết</th></tr></thead><tbody>
-            {(stripe?.invoices ?? []).map((invoice) => <tr key={invoice.invoiceId} className="border-t border-slate-100"><td className="p-3 font-mono text-xs">{invoice.invoiceId}</td><td className="p-3"><span className={`rounded px-2 py-1 text-xs ${classifyInvoiceStatus(invoice.status) === 'success' ? 'bg-emerald-100 text-emerald-700' : classifyInvoiceStatus(invoice.status) === 'danger' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>{invoice.status}</span></td><td className="p-3">{formatCurrencyMinor(invoice.amountPaidMinor ?? invoice.amountDueMinor, invoice.currency)}</td><td className="p-3 text-xs text-slate-500">{formatUtcTimestamp(invoice.createdAt)}</td><td className="p-3">{invoice.hostedInvoiceUrl ? <a href={invoice.hostedInvoiceUrl} target="_blank" rel="noopener noreferrer" className="text-teal-700 underline">Mở hóa đơn</a> : '—'}</td></tr>)}
-            {(stripe?.invoices ?? []).length === 0 && <tr><td colSpan={5} className="p-5 text-center text-slate-500">Chưa có hóa đơn Stripe.</td></tr>}
-          </tbody></table>
+
+        {/* Mobile card view */}
+        <div className="mt-4 md:hidden divide-y divide-slate-100">
+          {(stripe?.invoices ?? []).length === 0 ? (
+            <div className="py-5 text-center text-sm text-slate-500">Chưa có hóa đơn Stripe.</div>
+          ) : (
+            (stripe?.invoices ?? []).map((invoice) => (
+              <article key={invoice.invoiceId} className="py-3.5 first:pt-0 last:pb-0 space-y-2 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="font-mono font-semibold text-slate-900 break-all min-w-0">{invoice.invoiceId}</div>
+                  <span className={`shrink-0 rounded px-2 py-0.5 font-medium ${classifyInvoiceStatus(invoice.status) === 'success' ? 'bg-emerald-100 text-emerald-700' : classifyInvoiceStatus(invoice.status) === 'danger' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
+                    {invoice.status}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                  <span className="font-semibold text-slate-900">{formatCurrencyMinor(invoice.amountPaidMinor ?? invoice.amountDueMinor, invoice.currency)}</span>
+                  <span>{formatUtcTimestamp(invoice.createdAt)}</span>
+                </div>
+                {invoice.hostedInvoiceUrl && (
+                  <div>
+                    <a href={invoice.hostedInvoiceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex text-teal-700 font-medium underline">
+                      Mở hóa đơn
+                    </a>
+                  </div>
+                )}
+              </article>
+            ))
+          )}
+        </div>
+
+        {/* Desktop & Tablet table view */}
+        <div className="mt-4 hidden md:block portal-table-scroll">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead>
+              <tr>
+                <th className="p-3">Invoice ID</th>
+                <th className="p-3">Trạng thái</th>
+                <th className="p-3">Số tiền</th>
+                <th className="p-3">Thời gian</th>
+                <th className="p-3">Liên kết</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(stripe?.invoices ?? []).map((invoice) => (
+                <tr key={invoice.invoiceId} className="border-t border-slate-100">
+                  <td className="p-3 font-mono text-xs break-all">{invoice.invoiceId}</td>
+                  <td className="p-3">
+                    <span className={`rounded px-2 py-1 text-xs ${classifyInvoiceStatus(invoice.status) === 'success' ? 'bg-emerald-100 text-emerald-700' : classifyInvoiceStatus(invoice.status) === 'danger' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
+                      {invoice.status}
+                    </span>
+                  </td>
+                  <td className="p-3 whitespace-nowrap">{formatCurrencyMinor(invoice.amountPaidMinor ?? invoice.amountDueMinor, invoice.currency)}</td>
+                  <td className="p-3 text-xs text-slate-500">{formatUtcTimestamp(invoice.createdAt)}</td>
+                  <td className="p-3 whitespace-nowrap">
+                    {invoice.hostedInvoiceUrl ? <a href={invoice.hostedInvoiceUrl} target="_blank" rel="noopener noreferrer" className="text-teal-700 underline">Mở hóa đơn</a> : '—'}
+                  </td>
+                </tr>
+              ))}
+              {(stripe?.invoices ?? []).length === 0 && (
+                <tr><td colSpan={5} className="p-5 text-center text-slate-500">Chưa có hóa đơn Stripe.</td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <h2 className="text-lg font-semibold text-slate-900">Thanh toán</h2>
-        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead><tr><th className="p-3">Payment ID</th><th className="p-3">Trạng thái</th><th className="p-3">Số tiền</th><th className="p-3">Mã lỗi</th><th className="p-3">Thời gian</th></tr></thead><tbody>
-          {(stripe?.payments ?? []).map((payment) => <tr key={payment.paymentIntentId} className="border-t border-slate-100"><td className="p-3 font-mono text-xs">{payment.paymentIntentId}</td><td className="p-3">{payment.status}</td><td className="p-3">{formatCurrencyMinor(payment.amountMinor, payment.currency)}</td><td className="p-3 text-xs text-red-700">{payment.failureCode ?? '—'}</td><td className="p-3 text-xs text-slate-500">{formatUtcTimestamp(payment.createdAt)}</td></tr>)}
-          {(stripe?.payments ?? []).length === 0 && <tr><td colSpan={5} className="p-5 text-center text-slate-500">Chưa có giao dịch thanh toán.</td></tr>}
-        </tbody></table></div>
+
+        {/* Mobile card view */}
+        <div className="mt-4 md:hidden divide-y divide-slate-100">
+          {(stripe?.payments ?? []).length === 0 ? (
+            <div className="py-5 text-center text-sm text-slate-500">Chưa có giao dịch thanh toán.</div>
+          ) : (
+            (stripe?.payments ?? []).map((payment) => (
+              <article key={payment.paymentIntentId} className="py-3.5 first:pt-0 last:pb-0 space-y-2 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="font-mono font-semibold text-slate-900 break-all min-w-0">{payment.paymentIntentId}</div>
+                  <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{payment.status}</span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                  <span className="font-semibold text-slate-900">{formatCurrencyMinor(payment.amountMinor, payment.currency)}</span>
+                  <span>{formatUtcTimestamp(payment.createdAt)}</span>
+                </div>
+                {payment.failureCode && (
+                  <div className="text-red-700 break-words">Mã lỗi: {payment.failureCode}</div>
+                )}
+              </article>
+            ))
+          )}
+        </div>
+
+        {/* Desktop & Tablet table view */}
+        <div className="mt-4 hidden md:block portal-table-scroll">
+          <table className="w-full min-w-[680px] text-left text-sm">
+            <thead>
+              <tr>
+                <th className="p-3">Payment ID</th>
+                <th className="p-3">Trạng thái</th>
+                <th className="p-3">Số tiền</th>
+                <th className="p-3">Mã lỗi</th>
+                <th className="p-3">Thời gian</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(stripe?.payments ?? []).map((payment) => (
+                <tr key={payment.paymentIntentId} className="border-t border-slate-100">
+                  <td className="p-3 font-mono text-xs break-all">{payment.paymentIntentId}</td>
+                  <td className="p-3">{payment.status}</td>
+                  <td className="p-3 whitespace-nowrap">{formatCurrencyMinor(payment.amountMinor, payment.currency)}</td>
+                  <td className="p-3 text-xs text-red-700 break-words">{payment.failureCode ?? '—'}</td>
+                  <td className="p-3 text-xs text-slate-500">{formatUtcTimestamp(payment.createdAt)}</td>
+                </tr>
+              ))}
+              {(stripe?.payments ?? []).length === 0 && (
+                <tr><td colSpan={5} className="p-5 text-center text-slate-500">Chưa có giao dịch thanh toán.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

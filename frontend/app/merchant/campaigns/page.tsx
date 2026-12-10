@@ -206,20 +206,20 @@ export default function MerchantCampaignsPage() {
 
   const now = clock;
   const { startsAtMin, endsAtMin } = campaignMinDates(clock, draft.startsAt);
-  const fieldClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20';
+  const fieldClass = 'w-full min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20';
   const readOnly = role !== 'MERCHANT';
 
   return (
-    <main className="mx-auto max-w-7xl space-y-7">
+    <div className="mx-auto max-w-7xl space-y-7">
       <header className="flex flex-col gap-5 border-b border-slate-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <div className="max-w-2xl">
+        <div className="min-w-0 max-w-2xl">
           <p className="text-sm font-semibold text-teal-800">Merchant portal / Loyalty</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Chiến dịch điểm thưởng</h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">
             Lên lịch ưu đãi có giới hạn ngân sách, thời gian và nhóm khách hàng. Điểm thưởng được ghi cùng giao dịch tích điểm.
           </p>
         </div>
-        <div className="flex gap-3 text-sm">
+        <div className="flex flex-wrap gap-3 text-sm">
           <div className="min-w-28 border-l-2 border-emerald-600 pl-3">
             <div className="text-2xl font-semibold tabular-nums text-slate-950">{summary.active}</div>
             <div className="text-slate-500">Đang chạy</div>
@@ -236,7 +236,7 @@ export default function MerchantCampaignsPage() {
 
       <section className="grid gap-7 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.8fr)]">
         <div className="min-w-0">
-          <div className="mb-3 flex items-baseline justify-between gap-4">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-lg font-semibold text-slate-950">Danh sách chiến dịch</h2>
             <p className="text-sm text-slate-500">Còn {formatPoints(summary.remaining)} điểm trong ngân sách</p>
           </div>
@@ -259,7 +259,7 @@ export default function MerchantCampaignsPage() {
               <p className="mt-2 text-sm text-slate-600">Tạo chiến dịch đầu tiên để bắt đầu thưởng điểm theo thời gian và nhóm khách hàng.</p>
             </div>
           ) : (
-            <div className="overflow-hidden border border-slate-200 bg-white">
+            <div className="overflow-hidden border border-slate-200 bg-white rounded-xl">
               {loadError && (
                 <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
                   <span>{loadError}</span>
@@ -273,7 +273,90 @@ export default function MerchantCampaignsPage() {
                   </button>
                 </div>
               )}
-              <div className="overflow-x-auto">
+
+              {/* Mobile card view */}
+              <div className="md:hidden divide-y divide-slate-100">
+                {campaigns.map((campaign) => {
+                  const canSchedule = canScheduleCampaign(campaign, now);
+                  const draftPastStart = isDraftPastStart(campaign, now);
+                  const canStart = campaign.status === 'SCHEDULED' && now >= new Date(campaign.startsAt).getTime();
+                  const canComplete = campaign.status === 'ACTIVE' && now >= new Date(campaign.endsAt).getTime();
+                  const canCancel = ['DRAFT', 'SCHEDULED', 'ACTIVE'].includes(campaign.status);
+                  const rowBusy = isCampaignBusy(busyCampaigns, campaign.id);
+                  return (
+                    <article key={campaign.id} className="p-4 space-y-3 text-xs">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-950 break-words">{campaign.name}</div>
+                          <div className="mt-1 text-slate-500">
+                            {campaign.multiplier}× · tối đa {formatPoints(campaign.perTransactionCapPoints)} điểm/lượt
+                          </div>
+                        </div>
+                        <span className={`shrink-0 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[campaign.status]}`}>
+                          {statusLabels[campaign.status]}
+                        </span>
+                      </div>
+                      <dl className="grid grid-cols-1 gap-2">
+                        <div className="min-w-0">
+                          <dt className="text-slate-500">Thời gian</dt>
+                          <dd className="text-slate-700 mt-0.5">
+                            <div>Bắt đầu {formatDate(campaign.startsAt)}</div>
+                            <div>Kết thúc {formatDate(campaign.endsAt)}</div>
+                          </dd>
+                        </div>
+                        <div className="min-w-0">
+                          <dt className="text-slate-500">Ngân sách còn lại</dt>
+                          <dd className="tabular-nums text-slate-800 mt-0.5">
+                            <span className="font-semibold">{formatPoints(campaign.remainingBudgetPoints)} điểm</span>
+                            <span className="text-slate-500"> · Đã dùng {formatPoints(campaign.usedBudgetPoints)} / {formatPoints(campaign.totalBudgetPoints)}</span>
+                          </dd>
+                        </div>
+                        {campaign.audienceCustomerIds.length > 0 && (
+                          <div className="text-slate-500">{campaign.audienceCustomerIds.length} khách hàng mục tiêu</div>
+                        )}
+                      </dl>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {!readOnly && canSchedule && (
+                          <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'SCHEDULED')}
+                            className="rounded-md border border-blue-300 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50">
+                            Lên lịch
+                          </button>
+                        )}
+                        {draftPastStart && (
+                          <span className="text-xs text-amber-700">Đã quá giờ bắt đầu</span>
+                        )}
+                        {!readOnly && canStart && (
+                          <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'ACTIVE')}
+                            className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+                            Bắt đầu
+                          </button>
+                        )}
+                        {!readOnly && canComplete && (
+                          <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'COMPLETED')}
+                            className="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50 disabled:opacity-50">
+                            Kết thúc
+                          </button>
+                        )}
+                        {!readOnly && canCancel && (
+                          <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'CANCELLED')}
+                            className="rounded-md border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                            Hủy
+                          </button>
+                        )}
+                        {campaign.status === 'SCHEDULED' && !canStart && (
+                          <span className="text-xs text-slate-500">Chờ đến giờ bắt đầu</span>
+                        )}
+                        {campaign.status === 'ACTIVE' && !canComplete && (
+                          <span className="text-xs text-slate-500">Đang áp dụng</span>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {/* Desktop & Tablet table view */}
+              <div className="hidden md:block portal-table-scroll">
                 <table className="w-full min-w-[760px] text-left text-sm">
                   <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
                     <tr>
@@ -281,7 +364,7 @@ export default function MerchantCampaignsPage() {
                       <th className="px-4 py-3">Thời gian</th>
                       <th className="px-4 py-3">Ngân sách còn lại</th>
                       <th className="px-4 py-3">Trạng thái</th>
-                      <th className="px-4 py-3"><span className="sr-only">Thao tác</span></th>
+                      <th className="px-4 py-3 text-right"><span className="sr-only">Thao tác</span></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -315,39 +398,41 @@ export default function MerchantCampaignsPage() {
                             )}
                           </td>
                           <td className="px-4 py-4 align-top text-right">
-                            {!readOnly && canSchedule && (
-                              <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'SCHEDULED')}
-                                className="rounded-md border border-blue-300 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50">
-                                Lên lịch
-                              </button>
-                            )}
-                            {draftPastStart && (
-                              <span className="text-xs text-amber-700">Đã quá giờ bắt đầu</span>
-                            )}
-                            {!readOnly && canStart && (
-                              <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'ACTIVE')}
-                                className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
-                                Bắt đầu
-                              </button>
-                            )}
-                            {!readOnly && canComplete && (
-                              <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'COMPLETED')}
-                                className="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50 disabled:opacity-50">
-                                Kết thúc
-                              </button>
-                            )}
-                            {!readOnly && canCancel && (
-                              <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'CANCELLED')}
-                                className="ml-2 rounded-md px-2 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50">
-                                Hủy
-                              </button>
-                            )}
-                            {campaign.status === 'SCHEDULED' && !canStart && (
-                              <span className="text-xs text-slate-500">Chờ đến giờ bắt đầu</span>
-                            )}
-                            {campaign.status === 'ACTIVE' && !canComplete && (
-                              <span className="text-xs text-slate-500">Đang áp dụng</span>
-                            )}
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              {!readOnly && canSchedule && (
+                                <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'SCHEDULED')}
+                                  className="rounded-md border border-blue-300 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50">
+                                  Lên lịch
+                                </button>
+                              )}
+                              {draftPastStart && (
+                                <span className="text-xs text-amber-700">Đã quá giờ bắt đầu</span>
+                              )}
+                              {!readOnly && canStart && (
+                                <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'ACTIVE')}
+                                  className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+                                  Bắt đầu
+                                </button>
+                              )}
+                              {!readOnly && canComplete && (
+                                <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'COMPLETED')}
+                                  className="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50 disabled:opacity-50">
+                                  Kết thúc
+                                </button>
+                              )}
+                              {!readOnly && canCancel && (
+                                <button type="button" disabled={rowBusy} onClick={() => void transitionCampaign(campaign, 'CANCELLED')}
+                                  className="rounded-md px-2 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                                  Hủy
+                                </button>
+                              )}
+                              {campaign.status === 'SCHEDULED' && !canStart && (
+                                <span className="text-xs text-slate-500">Chờ đến giờ bắt đầu</span>
+                              )}
+                              {campaign.status === 'ACTIVE' && !canComplete && (
+                                <span className="text-xs text-slate-500">Đang áp dụng</span>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -359,48 +444,48 @@ export default function MerchantCampaignsPage() {
           )}
         </div>
 
-        <aside className="self-start overflow-hidden rounded-2xl border border-teal-200/80 bg-white shadow-sm">
+        <aside className="min-w-0 self-start overflow-hidden rounded-2xl border border-teal-200/80 bg-white shadow-sm">
           <div className="flex items-start justify-between gap-4 border-b border-teal-100 bg-gradient-to-br from-teal-50/90 via-emerald-50/50 to-white px-5 py-4 sm:px-6">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-lg font-semibold text-slate-900">Tạo chiến dịch</h2>
               <p className="mt-1 text-sm leading-5 text-slate-600">Đặt giới hạn rõ ràng trước khi chiến dịch được áp dụng.</p>
             </div>
             <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-700 text-base text-white shadow-sm">✳</span>
           </div>
           <form onSubmit={submitCampaign} className="space-y-4 p-5 sm:p-6">
-            <label className="block text-xs font-semibold text-slate-700">Tên chiến dịch
+            <label className="block min-w-0 text-xs font-semibold text-slate-700">Tên chiến dịch
               <input className={`${fieldClass} mt-1.5 text-slate-900`} required maxLength={160} value={draft.name}
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Ví dụ: Cuối tuần nhân đôi điểm" />
             </label>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-slate-700">Bắt đầu
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
+              <label className="block min-w-0 text-xs font-semibold text-slate-700">Bắt đầu
                 <input className={`${fieldClass} mt-1.5 text-slate-900`} type="datetime-local" required min={startsAtMin} value={draft.startsAt}
                   onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })} />
               </label>
-              <label className="block text-xs font-semibold text-slate-700">Kết thúc
+              <label className="block min-w-0 text-xs font-semibold text-slate-700">Kết thúc
                 <input className={`${fieldClass} mt-1.5 text-slate-900`} type="datetime-local" required min={endsAtMin} value={draft.endsAt}
                   onChange={(event) => setDraft({ ...draft, endsAt: event.target.value })} />
               </label>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-slate-700">Ngân sách điểm
+              <label className="block min-w-0 text-xs font-semibold text-slate-700">Ngân sách điểm
                 <input className={`${fieldClass} mt-1.5 text-slate-900`} type="number" min="1" required value={draft.totalBudgetPoints}
                   onChange={(event) => setDraft({ ...draft, totalBudgetPoints: event.target.value })} />
               </label>
-              <label className="block text-xs font-semibold text-slate-700">Hệ số thưởng
+              <label className="block min-w-0 text-xs font-semibold text-slate-700">Hệ số thưởng
                 <input className={`${fieldClass} mt-1.5 text-slate-900`} type="number" step="any" min="1.0001" max="100" required value={draft.multiplier}
                   onChange={(event) => setDraft({ ...draft, multiplier: event.target.value })} />
               </label>
-              <label className="block text-xs font-semibold text-slate-700">Giới hạn/khách
+              <label className="block min-w-0 text-xs font-semibold text-slate-700">Giới hạn/khách
                 <input className={`${fieldClass} mt-1.5 text-slate-900`} type="number" min="1" required value={draft.perCustomerCapPoints}
                   onChange={(event) => setDraft({ ...draft, perCustomerCapPoints: event.target.value })} />
               </label>
-              <label className="block text-xs font-semibold text-slate-700">Giới hạn/lượt
+              <label className="block min-w-0 text-xs font-semibold text-slate-700">Giới hạn/lượt
                 <input className={`${fieldClass} mt-1.5 text-slate-900`} type="number" min="1" required value={draft.perTransactionCapPoints}
                   onChange={(event) => setDraft({ ...draft, perTransactionCapPoints: event.target.value })} />
               </label>
             </div>
-            <label className="block text-xs font-semibold text-slate-700">Khách hàng mục tiêu
+            <label className="block min-w-0 text-xs font-semibold text-slate-700">Khách hàng mục tiêu
               <textarea className={`${fieldClass} mt-1.5 min-h-20 resize-y text-slate-900`} value={draft.audience}
                 onChange={(event) => setDraft({ ...draft, audience: event.target.value })}
                 placeholder="Để trống áp dụng cho tất cả; hoặc nhập mã khách, cách nhau bằng dấu phẩy" />
@@ -415,6 +500,6 @@ export default function MerchantCampaignsPage() {
           </form>
         </aside>
       </section>
-    </main>
+    </div>
   );
 }

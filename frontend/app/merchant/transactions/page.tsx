@@ -173,9 +173,9 @@ export default function MerchantTransactionsPage() {
         </div>
 
         {pending && (
-          <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          <div className="mb-5 min-w-0 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
             <p className="font-semibold">Yêu cầu trước chưa xác nhận được kết quả.</p>
-            <p className="mt-1">Gửi lại sẽ dùng cùng khóa idempotency để tránh ghi trùng giao dịch.</p>
+            <p className="mt-1 break-words">Gửi lại sẽ dùng cùng khóa idempotency để tránh ghi trùng giao dịch.</p>
             <button
               type="button"
               onClick={abandonPending}
@@ -245,16 +245,16 @@ export default function MerchantTransactionsPage() {
       </section>
 
       {result && result.status === 'HELD' && (
-        <section aria-live="polite" className="rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-950 sm:p-6">
+        <section aria-live="polite" className="min-w-0 rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-950 sm:p-6">
           <h2 className="text-lg font-bold">Giao dịch đang bị tạm giữ để rà soát (HELD)</h2>
-          <p className="mt-2 text-sm text-amber-900">
+          <p className="mt-2 text-sm text-amber-900 break-words">
             {result.message || 'Hệ thống phát hiện vượt ngưỡng an toàn và đã tạm giữ giao dịch trước khi ghi sổ cái.'}
           </p>
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-amber-800">Held Transaction ID</dt><dd className="mt-1 break-all font-mono">{result.heldTransactionId ?? '—'}</dd></div>
-            <div><dt className="text-amber-800">Alert ID</dt><dd className="mt-1 break-all font-mono">{result.alertId ?? '—'}</dd></div>
-            <div><dt className="text-amber-800">Customer</dt><dd className="mt-1 font-medium">{result.customerId ?? '—'}</dd></div>
-            <div><dt className="text-amber-800">Trạng thái</dt><dd className="mt-1 font-semibold">HELD</dd></div>
+            <div className="min-w-0"><dt className="text-amber-800">Held Transaction ID</dt><dd className="mt-1 break-all font-mono">{result.heldTransactionId ?? '—'}</dd></div>
+            <div className="min-w-0"><dt className="text-amber-800">Alert ID</dt><dd className="mt-1 break-all font-mono">{result.alertId ?? '—'}</dd></div>
+            <div className="min-w-0"><dt className="text-amber-800">Customer</dt><dd className="mt-1 break-all font-medium">{result.customerId ?? '—'}</dd></div>
+            <div className="min-w-0"><dt className="text-amber-800">Trạng thái</dt><dd className="mt-1 font-semibold">HELD</dd></div>
           </dl>
           <Link href="/merchant/analytics" className="mt-4 inline-block text-sm font-semibold text-amber-900 underline underline-offset-2">
             Mở Phân tích &amp; Cảnh báo để xử lý (Release / Reject)
@@ -263,15 +263,15 @@ export default function MerchantTransactionsPage() {
       )}
 
       {result && result.status !== 'HELD' && (
-        <section aria-live="polite" className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950 sm:p-6">
+        <section aria-live="polite" className="min-w-0 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950 sm:p-6">
           <h2 className="text-lg font-bold">Đã ghi nhận giao dịch</h2>
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-emerald-800">Transaction ID</dt><dd className="mt-1 break-all font-mono">{result.transactionId}</dd></div>
-            <div><dt className="text-emerald-800">Customer</dt><dd className="mt-1 font-medium">{result.customerId}</dd></div>
-            <div><dt className="text-emerald-800">Điểm giao dịch</dt><dd className="mt-1 font-semibold">{points?.toLocaleString('vi-VN') ?? '—'}</dd></div>
-            <div><dt className="text-emerald-800">Số dư sau giao dịch</dt><dd className="mt-1 font-semibold">{balance?.toLocaleString('vi-VN') ?? '—'}</dd></div>
-            <div><dt className="text-emerald-800">Settlement</dt><dd className="mt-1 font-semibold">{result.settlementStatus ?? 'PENDING'}</dd></div>
-            <div><dt className="text-emerald-800">Mode</dt><dd className="mt-1 font-semibold">{result.settlementMode ?? 'LIVE'}</dd></div>
+            <div className="min-w-0"><dt className="text-emerald-800">Transaction ID</dt><dd className="mt-1 break-all font-mono">{result.transactionId}</dd></div>
+            <div className="min-w-0"><dt className="text-emerald-800">Customer</dt><dd className="mt-1 break-all font-medium">{result.customerId}</dd></div>
+            <div className="min-w-0"><dt className="text-emerald-800">Điểm giao dịch</dt><dd className="mt-1 font-semibold">{points?.toLocaleString('vi-VN') ?? '—'}</dd></div>
+            <div className="min-w-0"><dt className="text-emerald-800">Số dư sau giao dịch</dt><dd className="mt-1 font-semibold">{balance?.toLocaleString('vi-VN') ?? '—'}</dd></div>
+            <div className="min-w-0"><dt className="text-emerald-800">Settlement</dt><dd className="mt-1 font-semibold">{result.settlementStatus ?? 'PENDING'}</dd></div>
+            <div className="min-w-0"><dt className="text-emerald-800">Mode</dt><dd className="mt-1 font-semibold">{result.settlementMode ?? 'LIVE'}</dd></div>
           </dl>
           <p className="mt-4 text-sm text-emerald-900">
             Trạng thái on-chain và digest sẽ xuất hiện trong lịch sử khi Signer hoàn tất settlement.

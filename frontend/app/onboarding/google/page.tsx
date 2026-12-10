@@ -107,7 +107,7 @@ export default function GoogleOnboardingPage() {
   if (!pending) {
     return (
       <div className="auth-page">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm text-center space-y-4">
+        <div className="auth-card text-center space-y-4">
           <div className="flex justify-center">
             <BrandMark />
           </div>
@@ -128,9 +128,9 @@ export default function GoogleOnboardingPage() {
 
   return (
     <div className="auth-page">
-      <div className="w-full max-w-lg rounded-2xl border border-teal-200/80 bg-white shadow-sm overflow-hidden">
+      <div className="auth-card--wide">
         <div className="border-b border-teal-100 bg-gradient-to-br from-teal-50/90 via-emerald-50/40 to-white px-6 py-5 flex items-center justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2.5">
               <BrandMark />
               <span className="text-sm font-semibold text-teal-800">OctaPoint Onboarding</span>
@@ -142,10 +142,10 @@ export default function GoogleOnboardingPage() {
           </div>
         </div>
 
-        <div className="p-6 space-y-5">
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs space-y-1.5">
+        <div className="p-6 space-y-5 min-w-0">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs space-y-1.5 min-w-0">
             <div className="font-semibold text-emerald-900">Danh tính Google + Enoki zkLogin đã xác minh</div>
-            <div className="text-emerald-800">
+            <div className="text-emerald-800 break-all">
               Email: <span className="font-mono font-medium">{pending.email || '—'}</span>
             </div>
             {pending.zkLoginAddress && (

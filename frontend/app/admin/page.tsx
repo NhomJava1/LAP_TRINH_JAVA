@@ -177,21 +177,21 @@ export default function AdminDashboardPage() {
   return (
     <div className="admin-dashboard max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Admin Dashboard &amp; Sui Settlement</h1>
           <p className="text-sm text-slate-500 mt-1">
             Giám sát hệ thống OctaPoint, Outbox Settlement Worker, Đối soát On-chain (FR-29) &amp; Neo Hash (FR-30).
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {dashboard && (
-            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-800">
+            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-800 whitespace-nowrap">
               Mode: {dashboard.settlementMode}
             </span>
           )}
           <button
             onClick={() => loadData(filterStatus)}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
+            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
           >
             Làm mới
           </button>
@@ -235,28 +235,28 @@ export default function AdminDashboardPage() {
       {metrics && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
           <h2 className="text-sm font-semibold text-slate-800 mb-3">Micrometer Metrics Summary (NFR-06)</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-center">
-            <div className="p-2.5 bg-slate-50 rounded-lg">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3 text-center">
+            <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">Issue OK</div>
               <div className="text-lg font-bold text-slate-900">{metrics.creditsIssuedCount}</div>
             </div>
-            <div className="p-2.5 bg-slate-50 rounded-lg">
+            <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">Redeem OK</div>
               <div className="text-lg font-bold text-slate-900">{metrics.creditsRedeemedCount}</div>
             </div>
-            <div className="p-2.5 bg-slate-50 rounded-lg">
+            <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">HMAC Rejected</div>
               <div className="text-lg font-bold text-amber-700">{metrics.hmacRejectedCount}</div>
             </div>
-            <div className="p-2.5 bg-slate-50 rounded-lg">
+            <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">Settled</div>
               <div className="text-lg font-bold text-emerald-700">{metrics.settlementSettledCount}</div>
             </div>
-            <div className="p-2.5 bg-slate-50 rounded-lg">
+            <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">Settled Fail</div>
               <div className="text-lg font-bold text-red-700">{metrics.settlementFailedCount}</div>
             </div>
-            <div className="p-2.5 bg-slate-50 rounded-lg">
+            <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">Anomalies</div>
               <div className="text-lg font-bold text-purple-700">{metrics.anomaliesDetectedCount}</div>
             </div>
