@@ -375,6 +375,29 @@ async function findSettlementEvent(eventId: string) {
   return null;
 }
 
+const PROPAGATION_RETRY_DELAYS_MS = [500, 1000, 1500, 2500, 3500];
+
+function isObjectNotFoundError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /object\s+0x[0-9a-f]+\s+not\s+found|objectnotfound|not\s+found/i.test(message);
+}
+
+async function getAccountObjectWithRetry(accountObjectId: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await suiClient.getObject({
+        objectId: accountObjectId,
+        include: { json: true, previousTransaction: true },
+      });
+    } catch (error) {
+      if (!isObjectNotFoundError(error) || attempt >= PROPAGATION_RETRY_DELAYS_MS.length) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, PROPAGATION_RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
+
 export async function settleAccountEvent(
   action: 'ISSUE' | 'REDEEM' | 'EXPIRE',
   accountObjectId: string,
@@ -383,7 +406,7 @@ export async function settleAccountEvent(
   eventId: string,
 ) {
   const signer = assertConfigured();
-  const current = await suiClient.getObject({ objectId: accountObjectId, include: { json: true, previousTransaction: true } });
+  const current = await getAccountObjectWithRetry(accountObjectId);
   const accountSequence = BigInt(String(current.object.json?.seq ?? '0'));
 
   if (accountSequence !== expectedSeq) {
