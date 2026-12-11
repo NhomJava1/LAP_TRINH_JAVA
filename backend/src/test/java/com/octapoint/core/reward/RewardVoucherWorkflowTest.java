@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.octapoint.core.chain.TestChainClientConfiguration;
 import com.octapoint.core.customerportal.CustomerAccount;
 import com.octapoint.core.customerportal.CustomerAccountRepository;
+import com.octapoint.core.customerportal.CustomerJwtService;
 import com.octapoint.core.ledger.LedgerService;
 import com.octapoint.core.security.CustomerPrincipal;
 import com.octapoint.core.shared.HmacCodec;
@@ -70,6 +71,9 @@ class RewardVoucherWorkflowTest {
 
     @Autowired
     private CustomerAccountRepository customerAccountRepository;
+
+    @Autowired
+    private CustomerJwtService customerJwtService;
 
     @Test
     void fullRewardCatalogConcurrentRedemptionAndVoucherLifecycle() throws Exception {
@@ -174,10 +178,10 @@ class RewardVoucherWorkflowTest {
                 .andReturn();
         assertFalse(storefrontRes.getResponse().getContentAsString().contains("gasQuotaMist"));
 
-        // 3. Unauthenticated customer request without CustomerPrincipal returns 401
+        // 3. Unauthenticated customer request without Bearer token returns 401
         mockMvc.perform(get("/api/customer/wallet"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error").value("AUTH_REQUIRED"));
+                .andExpect(jsonPath("$.error").value("AUTH_MISSING_TOKEN"));
 
         // Create CustomerAccount and issue points across phone aliases ("+84901234567" and "0901234567")
         String canonicalCustomerId = "+84901234567";
@@ -189,16 +193,15 @@ class RewardVoucherWorkflowTest {
         account.setDisplayName("Minh Customer");
         customerAccountRepository.save(account);
 
-        CustomerPrincipal principal = new CustomerPrincipal(
-                account.getId(), tenantAId, canonicalCustomerId, canonicalCustomerId, "CUSTOMER");
+        String customerJwt = customerJwtService.generateToken(account);
 
         // Issue 600 points (600_000 VND at default 1000 VND/pt) -> SILVER tier!
-        // Note: issue 300_000 to +84901234567 and 300_000 to 0901234567 to test alias aggregation in wallet & history
+        // Both canonical and local VN phone normalize cleanly to +84901234567
         ledgerService.issueBypassHold(tenantAId, canonicalCustomerId, "ORD-1", 300_000L, "issue-1", "MERCHANT");
         ledgerService.issueBypassHold(tenantAId, "0901234567", "ORD-2", 300_000L, "issue-2", "MERCHANT");
 
         MvcResult walletRes = mockMvc.perform(get("/api/customer/wallet")
-                        .requestAttr(CustomerPrincipal.REQUEST_ATTR, principal))
+                        .header("Authorization", "Bearer " + customerJwt))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.customer.displayName").value("Minh Customer"))
                 .andExpect(jsonPath("$.tenant.slug").value("coffee-house-a"))
@@ -213,7 +216,7 @@ class RewardVoucherWorkflowTest {
         assertFalse(walletBody.contains("txDigest"));
 
         MvcResult txRes = mockMvc.perform(get("/api/customer/transactions")
-                        .requestAttr(CustomerPrincipal.REQUEST_ATTR, principal))
+                        .header("Authorization", "Bearer " + customerJwt))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andReturn();
@@ -223,13 +226,13 @@ class RewardVoucherWorkflowTest {
         assertFalse(txBody.contains("txDigest"));
 
         mockMvc.perform(get("/api/customer/rewards")
-                        .requestAttr(CustomerPrincipal.REQUEST_ATTR, principal))
+                        .header("Authorization", "Bearer " + customerJwt))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1));
 
         // 4. Inactive reward -> 409 REWARD_INACTIVE
         mockMvc.perform(post("/api/customer/rewards/" + inactiveRewardId + "/redeem")
-                        .requestAttr(CustomerPrincipal.REQUEST_ATTR, principal)
+                        .header("Authorization", "Bearer " + customerJwt)
                         .header("Idempotency-Key", "idem-inactive-1"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error").value("REWARD_INACTIVE"));
@@ -250,7 +253,7 @@ class RewardVoucherWorkflowTest {
 
         // Issue only on canonicalCustomerId so spendable balance is 300 (less than 5000)
         mockMvc.perform(post("/api/customer/rewards/" + expensiveRewardId + "/redeem")
-                        .requestAttr(CustomerPrincipal.REQUEST_ATTR, principal)
+                        .header("Authorization", "Bearer " + customerJwt)
                         .header("Idempotency-Key", "idem-insuff-1"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.error").value("INSUFFICIENT_BALANCE"));
@@ -260,7 +263,7 @@ class RewardVoucherWorkflowTest {
 
         // 6. Idempotent reward redemption
         MvcResult redeem1 = mockMvc.perform(post("/api/customer/rewards/" + reward1Id + "/redeem")
-                        .requestAttr(CustomerPrincipal.REQUEST_ATTR, principal)
+                        .header("Authorization", "Bearer " + customerJwt)
                         .header("Idempotency-Key", "idem-rew1-a"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
@@ -271,7 +274,7 @@ class RewardVoucherWorkflowTest {
         assertTrue(VOUCHER_CODE_PATTERN.matcher(voucher1Code).matches(), "Expected OP-XXXX-XXXX code, got " + voucher1Code);
 
         MvcResult redeem1Replay = mockMvc.perform(post("/api/customer/rewards/" + reward1Id + "/redeem")
-                        .requestAttr(CustomerPrincipal.REQUEST_ATTR, principal)
+                        .header("Authorization", "Bearer " + customerJwt)
                         .header("Idempotency-Key", "idem-rew1-a"))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -301,9 +304,9 @@ class RewardVoucherWorkflowTest {
 
         try {
             Future<Void> f1 = pool.submit(() -> runConcurrentRedeem(
-                    limitedRewardId, principal, "conc-key-1", ready, go, statuses, codes, errorCodes));
+                    limitedRewardId, customerJwt, "conc-key-1", ready, go, statuses, codes, errorCodes));
             Future<Void> f2 = pool.submit(() -> runConcurrentRedeem(
-                    limitedRewardId, principal, "conc-key-2", ready, go, statuses, codes, errorCodes));
+                    limitedRewardId, customerJwt, "conc-key-2", ready, go, statuses, codes, errorCodes));
             ready.await();
             go.countDown();
             f1.get();
@@ -389,7 +392,7 @@ class RewardVoucherWorkflowTest {
         customerVoucherRepository.save(expiredVoucher);
 
         MvcResult vouchersRes = mockMvc.perform(get("/api/customer/vouchers")
-                        .requestAttr(CustomerPrincipal.REQUEST_ATTR, principal))
+                        .header("Authorization", "Bearer " + customerJwt))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
                 .andReturn();
@@ -413,7 +416,7 @@ class RewardVoucherWorkflowTest {
 
     private Void runConcurrentRedeem(
             String rewardId,
-            CustomerPrincipal principal,
+            String customerJwt,
             String idemKey,
             CountDownLatch ready,
             CountDownLatch go,
@@ -423,7 +426,7 @@ class RewardVoucherWorkflowTest {
         ready.countDown();
         go.await();
         MvcResult res = mockMvc.perform(post("/api/customer/rewards/" + rewardId + "/redeem")
-                        .requestAttr(CustomerPrincipal.REQUEST_ATTR, principal)
+                        .header("Authorization", "Bearer " + customerJwt)
                         .header("Idempotency-Key", idemKey))
                 .andReturn();
         int httpStatus = res.getResponse().getStatus();
