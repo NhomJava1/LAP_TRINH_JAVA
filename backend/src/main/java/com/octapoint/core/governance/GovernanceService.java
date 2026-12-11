@@ -6,6 +6,7 @@ import com.octapoint.core.chain.ChainTenantPolicyResult;
 import com.octapoint.core.shared.ApiException;
 import com.octapoint.core.tenant.TenantRule;
 import com.octapoint.core.tenant.TenantService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +40,8 @@ public class GovernanceService {
                     "Encrypted ledger/invoice evidence bundles anchored on Sui and Walrus.", false),
             new ModuleCatalogItem("ONCHAIN_POLICY", "Move TenantCap & TenantPolicy Enforcement", "2.0.0",
                     "On-chain capability and rule enforcement on Sui Move.", false),
+            new ModuleCatalogItem("ONCHAIN_SETTLEMENT", "Sui On-Chain Credit Settlement", "1.0.0",
+                    "Automatic Sui Move CreditAccount settlement and reconciliation.", false),
             new ModuleCatalogItem("AI_MCP", "OctaPoint MCP AI Agent Integration", "1.0.0",
                     "Model Context Protocol read/prompt and confirmed write tools.", false)
     );
@@ -73,6 +76,9 @@ public class GovernanceService {
     private final ChainClient chainClient;
     private final AuditService auditService;
 
+    @Value("${app.settlement.plan-gating-enabled:true}")
+    private boolean planGatingEnabled = true;
+
     public GovernanceService(
             TenantModuleRepository moduleRepository,
             TenantRolePermissionRepository permissionRepository,
@@ -84,6 +90,31 @@ public class GovernanceService {
         this.tenantService = tenantService;
         this.chainClient = chainClient;
         this.auditService = auditService;
+    }
+
+    public boolean isOnchainSettlementEnabled(com.octapoint.core.tenant.Tenant tenant) {
+        if (tenant == null) {
+            return false;
+        }
+        if (!planGatingEnabled) {
+            return true;
+        }
+        return moduleRepository.findByTenantIdAndModuleCode(tenant.getId(), "ONCHAIN_SETTLEMENT")
+                .map(mod -> {
+                    String status = mod.getStatus();
+                    if ("DEPLOYED".equalsIgnoreCase(status)) {
+                        return true;
+                    }
+                    if ("DISABLED".equalsIgnoreCase(status)) {
+                        return false;
+                    }
+                    return isOnchainPlanDefault(tenant.getSubscriptionPlan());
+                })
+                .orElseGet(() -> isOnchainPlanDefault(tenant.getSubscriptionPlan()));
+    }
+
+    private boolean isOnchainPlanDefault(String plan) {
+        return "GROWTH".equalsIgnoreCase(plan) || "ENTERPRISE".equalsIgnoreCase(plan);
     }
 
     public List<Map<String, Object>> listTenantModules(String tenantId) {

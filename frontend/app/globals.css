@@ -2661,3 +2661,29 @@
     }
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .qr-print-sheet,
+  .qr-print-sheet * {
+    visibility: visible;
+  }
+
+  .qr-print-sheet {
+    position: fixed;
+    inset: 0;
+    margin: 0 auto;
+    padding: 32px;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .qr-print-hide {
+    display: none !important;
+  }
+}

@@ -11,6 +11,7 @@ import com.octapoint.core.outbox.OutboxEvent;
 import com.octapoint.core.outbox.OutboxEventRepository;
 import com.octapoint.core.shared.ApiException;
 import com.octapoint.core.shared.HmacCodec;
+import com.octapoint.core.shared.PhoneNormalizer;
 import com.octapoint.core.tenant.Tenant;
 import com.octapoint.core.tenant.TenantRule;
 import com.octapoint.core.tenant.TenantService;
@@ -297,6 +298,16 @@ public class LedgerService {
         return redeemInternal(tenantId, customerId, orderId, pointsToRedeem, idempotencyKey, actor, true);
     }
 
+    public Map<String, Object> redeemWithAliasesBypassHold(
+            String tenantId,
+            String customerId,
+            String orderId,
+            Long pointsToRedeem,
+            String idempotencyKey,
+            String actor) {
+        return redeemBypassHold(tenantId, customerId, orderId, pointsToRedeem, idempotencyKey, actor);
+    }
+
     private Map<String, Object> redeemInternal(
             String tenantId,
             String customerId,
@@ -490,6 +501,38 @@ public class LedgerService {
                 : null;
         balanceCacheService.put(tenantId, cleanCustomerId, res, nearestExpiry);
         return res;
+    }
+
+    public Map<String, Object> getAggregatedBalance(String tenantId, String customerId) {
+        if (customerId == null || customerId.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_CUSTOMER_ID", "customerId is required");
+        }
+        String canonicalId = PhoneNormalizer.normalizeCustomerId(customerId);
+        List<String> aliases = PhoneNormalizer.phoneAliases(canonicalId);
+        List<Customer> matchedRows = customerRepository.findByTenantIdAndExternalCustomerIdIn(tenantId, aliases);
+        Instant now = Instant.now();
+        long totalBalance = 0L;
+        long totalLifetime = 0L;
+        for (Customer c : matchedRows) {
+            String extId = c.getExternalCustomerId() != null ? c.getExternalCustomerId() : c.getId();
+            totalBalance = Math.addExact(totalBalance, creditLotService.spendableBalance(tenantId, extId, now));
+            totalLifetime = Math.addExact(totalLifetime,
+                    c.getLifetimeEarnedPoints() != null ? c.getLifetimeEarnedPoints() : 0L);
+        }
+        TenantRule rule = tenantService.getOrCreateRule(tenantId);
+        long silverThreshold = rule.getSilverThresholdPoints() != null ? rule.getSilverThresholdPoints() : 500L;
+        long goldThreshold = rule.getGoldThresholdPoints() != null ? rule.getGoldThresholdPoints() : 2000L;
+        String tier = resolveTier(totalLifetime, rule);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("customerId", canonicalId);
+        out.put("balance", totalBalance);
+        out.put("spendableBalance", totalBalance);
+        out.put("lifetimeEarnedPoints", totalLifetime);
+        out.put("tier", tier);
+        out.put("silverThresholdPoints", silverThreshold);
+        out.put("goldThresholdPoints", goldThreshold);
+        return out;
     }
 
     public List<Map<String, Object>> getHistory(String tenantId, String customerId) {

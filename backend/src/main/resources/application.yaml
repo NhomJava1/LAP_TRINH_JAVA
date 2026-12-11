@@ -62,9 +62,20 @@ app:
     rate-limit-store: ${RATE_LIMIT_STORE:redis}
   settlement:
     mode: ${SETTLEMENT_MODE:LIVE}
+    plan-gating-enabled: ${SETTLEMENT_PLAN_GATING_ENABLED:true}
     worker-enabled: ${SETTLEMENT_WORKER_ENABLED:true}
     poll-interval-ms: ${SETTLEMENT_POLL_MS:5000}
     max-retries: ${SETTLEMENT_MAX_RETRIES:3}
+  customer:
+    jwt-audience: ${CUSTOMER_JWT_AUDIENCE:octapoint-customer}
+    jwt-ttl-seconds: ${CUSTOMER_JWT_TTL_SECONDS:604800}
+    qr-ttl-seconds: ${CUSTOMER_QR_TTL_SECONDS:60}
+    qr-nonce-store: ${CUSTOMER_QR_NONCE_STORE:redis}
+    otp:
+      expose-in-response: ${CUSTOMER_OTP_EXPOSE:true}
+      ttl-seconds: 300
+      cooldown-seconds: 30
+      max-attempts: 5
   expiry:
     worker-enabled: ${EXPIRY_WORKER_ENABLED:true}
     poll-interval-ms: ${EXPIRY_POLL_MS:60000}
