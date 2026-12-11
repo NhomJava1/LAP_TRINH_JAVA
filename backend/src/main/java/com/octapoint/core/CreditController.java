@@ -2,7 +2,9 @@ package com.octapoint.core;
 
 import com.octapoint.core.ledger.LedgerService;
 import com.octapoint.core.security.PortalPrincipal;
+import com.octapoint.core.shared.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,21 +30,17 @@ public class CreditController {
             @RequestParam(required = false) String tenantId,
             HttpServletRequest request) {
         PortalPrincipal principal = (PortalPrincipal) request.getAttribute(PortalPrincipal.REQUEST_ATTR);
-        String effectiveTenantId = (principal != null && principal.tenantId() != null)
-                ? principal.tenantId()
-                : null;
+        if (principal == null || principal.tenantId() == null || principal.tenantId().isBlank()) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED.value(), "AUTH_REQUIRED", "Portal authentication required");
+        }
+        String effectiveTenantId = principal.tenantId().trim();
+        Map<String, Object> real = ledgerService.getBalance(effectiveTenantId, customerId);
+        Number bal = (Number) real.get("balance");
+        String st = String.valueOf(real.get("settlementStatus"));
         Map<String, Object> dto = new LinkedHashMap<>();
         dto.put("customerId", customerId);
-        if (effectiveTenantId != null && !effectiveTenantId.isBlank()) {
-            Map<String, Object> real = ledgerService.getBalance(effectiveTenantId.trim(), customerId);
-            Number bal = (Number) real.get("balance");
-            dto.put("balance", bal != null ? bal.intValue() : 0);
-            String st = String.valueOf(real.get("settlementStatus"));
-            dto.put("settlementStatus", st);
-        } else {
-            dto.put("balance", 0);
-            dto.put("settlementStatus", "SETTLED");
-        }
+        dto.put("balance", bal != null ? bal.intValue() : 0);
+        dto.put("settlementStatus", st);
         return ResponseEntity.ok(dto);
     }
 }

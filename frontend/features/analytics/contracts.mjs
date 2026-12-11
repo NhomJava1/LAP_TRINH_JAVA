@@ -8,9 +8,14 @@ export async function collectAnalyticsPanels({ analytics, anomalies }) {
     }
   };
 
+  const [analyticsResult, anomaliesResult] = await Promise.all([
+    run(analytics),
+    run(anomalies),
+  ]);
+
   return {
-    analytics: await run(analytics),
-    anomalies: await run(anomalies),
+    analytics: analyticsResult,
+    anomalies: anomaliesResult,
   };
 }
 

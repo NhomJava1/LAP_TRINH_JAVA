@@ -37,13 +37,21 @@ public class CampaignService {
             throw notFound();
         }
         if (command == null || command.name() == null || command.name().isBlank()
-                || command.startsAt() == null || command.endsAt() == null
+                || now == null || command.startsAt() == null || command.endsAt() == null
                 || !command.startsAt().isBefore(command.endsAt())
                 || command.totalBudgetPoints() <= 0 || command.perCustomerCapPoints() <= 0
                 || command.perTransactionCapPoints() <= 0
-                || command.multiplier() == null || command.multiplier().compareTo(BigDecimal.ONE) <= 0
-                || command.multiplier().compareTo(new BigDecimal("100.0000")) > 0) {
+                || command.multiplier() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_CAMPAIGN", "Campaign settings are invalid");
+        }
+        BigDecimal scaledMultiplier = command.multiplier().setScale(4, RoundingMode.HALF_UP);
+        if (scaledMultiplier.compareTo(BigDecimal.ONE) <= 0
+                || scaledMultiplier.compareTo(new BigDecimal("100.0000")) > 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_CAMPAIGN", "Campaign settings are invalid");
+        }
+        if (!command.startsAt().isAfter(now)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_CAMPAIGN",
+                    "Campaign start time must be in the future");
         }
 
         Campaign campaign = new Campaign();
@@ -56,7 +64,7 @@ public class CampaignService {
         campaign.setTotalBudgetPoints(command.totalBudgetPoints());
         campaign.setPerCustomerCapPoints(command.perCustomerCapPoints());
         campaign.setPerTransactionCapPoints(command.perTransactionCapPoints());
-        campaign.setMultiplier(command.multiplier().setScale(4, RoundingMode.HALF_UP));
+        campaign.setMultiplier(scaledMultiplier);
         campaign.setAudienceCustomerIds(command.audienceCustomerIds() == null ? List.of()
                 : command.audienceCustomerIds().stream().filter(id -> id != null && !id.isBlank()).distinct().toList());
         campaign.setCreatedAt(now);

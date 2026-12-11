@@ -12,7 +12,8 @@ interface TenantBillingRow {
   subscriptionStatus: string;
   latestInvoiceId: string | null;
   currentPeriodEnd: string | null;
-  collectedAmountMinor: number;
+  collectedMinor?: number;
+  collectedAmountMinor?: number;
   currency: string;
 }
 
@@ -75,7 +76,7 @@ export default function AdminBillingPage() {
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Quản trị Gói cước & Doanh thu Stripe</h1>
           <p className="text-sm text-slate-500 mt-1">
             Tổng hợp doanh thu thực thu từ Stripe webhooks, hóa đơn và trạng thái gói dịch vụ từng Merchant.
@@ -84,7 +85,7 @@ export default function AdminBillingPage() {
         <button
           onClick={loadBilling}
           disabled={loading}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
+          className="shrink-0 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
         >
           Làm mới
         </button>
@@ -132,11 +133,50 @@ export default function AdminBillingPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm theo tên merchant, ID, gói..."
-                className="px-3 py-1.5 border border-slate-300 rounded text-sm w-full sm:w-64"
+                className="px-3 py-1.5 border border-slate-300 rounded text-sm w-full sm:w-64 min-w-0"
               />
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-sm">
+
+            <div className="md:hidden space-y-3">
+              {filtered.length === 0 ? (
+                <div className="rounded-lg border border-slate-200 p-6 text-center text-sm text-slate-500">
+                  Không có merchant phù hợp.
+                </div>
+              ) : (
+                filtered.map((row) => (
+                  <article key={row.tenantId} className="rounded-lg border border-slate-200 p-3.5 space-y-2.5 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-900 break-words">{row.tenantName}</div>
+                        <div className="text-xs font-mono text-slate-400 break-all">{row.tenantId}</div>
+                      </div>
+                      <span className="shrink-0 whitespace-nowrap rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                        {row.plan}
+                      </span>
+                    </div>
+                    <dl className="grid grid-cols-2 gap-2.5 text-xs">
+                      <div className="min-w-0">
+                        <dt className="text-slate-500">Subscription</dt>
+                        <dd className="mt-0.5 font-medium text-slate-800 break-words">{row.subscriptionStatus}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-slate-500">Đã thu</dt>
+                        <dd className="mt-0.5 font-semibold text-slate-900 whitespace-nowrap">
+                          {formatMinorCurrency(row.collectedMinor ?? row.collectedAmountMinor ?? 0, row.currency)}
+                        </dd>
+                      </div>
+                      <div className="col-span-2 min-w-0">
+                        <dt className="text-slate-500">Hóa đơn gần nhất</dt>
+                        <dd className="mt-0.5 font-mono text-slate-600 break-all">{row.latestInvoiceId ?? '-'}</dd>
+                      </div>
+                    </dl>
+                  </article>
+                ))
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs text-slate-500 uppercase">
                     <th className="py-2.5 px-3">Merchant</th>
@@ -147,20 +187,28 @@ export default function AdminBillingPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((row) => (
-                    <tr key={row.tenantId} className="hover:bg-slate-50">
-                      <td className="py-2.5 px-3">
-                        <div className="font-medium text-slate-900 break-words">{row.tenantName}</div>
-                        <div className="text-xs font-mono text-slate-400 break-all">{row.tenantId}</div>
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-sm text-slate-500">
+                        Không có merchant phù hợp.
                       </td>
-                      <td className="py-2.5 px-3 font-medium">{row.plan}</td>
-                      <td className="py-2.5 px-3 text-xs">{row.subscriptionStatus}</td>
-                      <td className="py-2.5 px-3 font-medium whitespace-nowrap">
-                        {formatMinorCurrency(row.collectedAmountMinor, row.currency)}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-xs text-slate-500 break-all">{row.latestInvoiceId ?? '-'}</td>
                     </tr>
-                  ))}
+                  ) : (
+                    filtered.map((row) => (
+                      <tr key={row.tenantId} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3">
+                          <div className="font-medium text-slate-900 break-words">{row.tenantName}</div>
+                          <div className="text-xs font-mono text-slate-400 break-all">{row.tenantId}</div>
+                        </td>
+                        <td className="py-2.5 px-3 font-medium whitespace-nowrap">{row.plan}</td>
+                        <td className="py-2.5 px-3 text-xs">{row.subscriptionStatus}</td>
+                        <td className="py-2.5 px-3 font-medium whitespace-nowrap">
+                          {formatMinorCurrency(row.collectedMinor ?? row.collectedAmountMinor ?? 0, row.currency)}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-xs text-slate-500 break-all">{row.latestInvoiceId ?? '-'}</td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

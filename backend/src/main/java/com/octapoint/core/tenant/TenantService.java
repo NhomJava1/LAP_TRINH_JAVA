@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -67,8 +69,8 @@ public class TenantService {
         TenantRule savedRule = tenantRuleRepository.save(defaultRule);
         recordVersion(savedRule, "SYSTEM");
 
-        tenantCache.put(saved.getId(), saved);
-        ruleCache.put(saved.getId(), savedRule);
+        putAfterCommit(tenantCache, saved.getId(), saved);
+        putAfterCommit(ruleCache, saved.getId(), savedRule);
         return saved;
     }
 
@@ -77,7 +79,7 @@ public class TenantService {
         Tenant tenant = loadTenantFromDb(tenantId);
         tenant.setStatus(newStatus.name());
         Tenant saved = tenantRepository.save(tenant);
-        tenantCache.put(saved.getId(), saved);
+        putAfterCommit(tenantCache, saved.getId(), saved);
         return saved;
     }
 
@@ -88,7 +90,7 @@ public class TenantService {
             long current = tenant.getGasUsedMist() != null ? tenant.getGasUsedMist() : 0L;
             tenant.setGasUsedMist(current + gasMist);
             Tenant saved = tenantRepository.save(tenant);
-            tenantCache.put(saved.getId(), saved);
+            putAfterCommit(tenantCache, saved.getId(), saved);
             return saved;
         }
         return tenant;
@@ -102,7 +104,7 @@ public class TenantService {
         Tenant tenant = loadTenantFromDb(tenantId);
         tenant.setGasQuotaMist(newQuotaMist);
         Tenant saved = tenantRepository.save(tenant);
-        tenantCache.put(saved.getId(), saved);
+        putAfterCommit(tenantCache, saved.getId(), saved);
         return saved;
     }
 
@@ -123,7 +125,7 @@ public class TenantService {
             tenant.setWebhookSecret(null);
         }
         Tenant saved = tenantRepository.save(tenant);
-        tenantCache.put(saved.getId(), saved);
+        putAfterCommit(tenantCache, saved.getId(), saved);
         return saved;
     }
 
@@ -137,7 +139,7 @@ public class TenantService {
         Tenant tenant = loadTenantFromDb(tenantId);
         tenant.setSubscriptionPlan(normalized);
         Tenant saved = tenantRepository.save(tenant);
-        tenantCache.put(saved.getId(), saved);
+        putAfterCommit(tenantCache, saved.getId(), saved);
         return saved;
     }
 
@@ -186,7 +188,7 @@ public class TenantService {
             recordVersion(saved, "SYSTEM");
             return saved;
         });
-        ruleCache.put(tenantId, loaded);
+        putAfterCommit(ruleCache, tenantId, loaded);
         return loaded;
     }
 
@@ -285,8 +287,28 @@ public class TenantService {
         rule.setRuleVersion(nextVersion);
         TenantRule saved = tenantRuleRepository.save(rule);
         recordVersion(saved, changedBy);
-        ruleCache.put(tenantId, saved);
+        putAfterCommit(ruleCache, tenantId, saved);
         return saved;
+    }
+
+    private <T> void putAfterCommit(ConcurrentHashMap<String, T> cache, String key, T value) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cache.put(key, value);
+                }
+
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) {
+                        cache.remove(key);
+                    }
+                }
+            });
+        } else {
+            cache.put(key, value);
+        }
     }
 
     public List<TenantRuleVersion> listRuleVersions(String tenantId) {

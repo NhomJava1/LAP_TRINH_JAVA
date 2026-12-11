@@ -55,6 +55,60 @@ export default function RuleConfigPage() {
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const rulePresets = [
+    {
+      name: 'Quán cà phê / F&B',
+      desc: '10.000đ = 1 điểm · 1 điểm = 500đ · Hạn 180 ngày',
+      values: {
+        earnRate: 10000,
+        redeemRate: 500,
+        pointExpiryDays: 180,
+        silverThresholdPoints: 200,
+        goldThresholdPoints: 800,
+        silverMultiplier: 1.2,
+        goldMultiplier: 1.5,
+      },
+    },
+    {
+      name: 'Cửa hàng bán lẻ',
+      desc: '1.000đ = 1 điểm · 1 điểm = 10đ · Hạn 365 ngày',
+      values: {
+        earnRate: 1000,
+        redeemRate: 10,
+        pointExpiryDays: 365,
+        silverThresholdPoints: 500,
+        goldThresholdPoints: 2000,
+        silverMultiplier: 1.2,
+        goldMultiplier: 1.5,
+      },
+    },
+    {
+      name: 'Bán hàng giá trị cao',
+      desc: '50.000đ = 1 điểm · 1 điểm = 1.000đ · Hạn 365 ngày',
+      values: {
+        earnRate: 50000,
+        redeemRate: 1000,
+        pointExpiryDays: 365,
+        silverThresholdPoints: 100,
+        goldThresholdPoints: 500,
+        silverMultiplier: 1.25,
+        goldMultiplier: 1.5,
+      },
+    },
+  ];
+
+  const applyPreset = (preset: (typeof rulePresets)[number]) => {
+    setEarnRate(preset.values.earnRate);
+    setRedeemRate(preset.values.redeemRate);
+    setPointExpiryDays(preset.values.pointExpiryDays);
+    setSilverThresholdPoints(preset.values.silverThresholdPoints);
+    setGoldThresholdPoints(preset.values.goldThresholdPoints);
+    setSilverMultiplier(preset.values.silverMultiplier);
+    setGoldMultiplier(preset.values.goldMultiplier);
+    setSavedMsg(`Đã điền nhanh mẫu "${preset.name}". Hãy kiểm tra ví dụ tính điểm bên dưới rồi bấm Lưu cấu hình.`);
+    setError(null);
+  };
+
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -140,11 +194,32 @@ export default function RuleConfigPage() {
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Cấu hình Rule, Hạn điểm &amp; Hạng thành viên (FR-18)</h1>
+        <h1 className="text-2xl font-bold text-slate-900">Cấu hình quy tắc tích điểm &amp; hạng thành viên</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Quy định tỷ lệ quy đổi điểm, hạn sử dụng và hệ số nhân cho hạng Silver / Gold.
+          Chọn nhanh mẫu có sẵn theo mô hình cửa hàng hoặc tự điều chỉnh tỷ lệ tích điểm, hạn sử dụng và ưu đãi hạng Bạc / Vàng.
         </p>
       </div>
+
+      {!readOnly && (
+        <section className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Chọn nhanh mẫu cấu hình gợi ý
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {rulePresets.map((preset) => (
+              <button
+                key={preset.name}
+                type="button"
+                onClick={() => applyPreset(preset)}
+                className="text-left rounded-lg border border-slate-200 bg-white p-3 hover:border-teal-500 hover:bg-teal-50/40 transition-colors"
+              >
+                <div className="text-sm font-semibold text-slate-900">{preset.name}</div>
+                <div className="text-xs text-slate-500 mt-0.5">{preset.desc}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {savedMsg && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-sm">
@@ -199,7 +274,7 @@ export default function RuleConfigPage() {
                 min={0}
                 value={testAmount}
                 onChange={(e) => setTestAmount(Math.max(0, Number(e.target.value)))}
-                className="w-36 px-3 py-1.5 border border-blue-300 rounded bg-white"
+                className="w-full sm:w-36 min-w-0 px-3 py-1.5 border border-blue-300 rounded bg-white"
               />
               <span>VND →</span>
               <span className="text-slate-700">Bronze: <strong>{basePoints} điểm</strong></span>
@@ -309,7 +384,7 @@ export default function RuleConfigPage() {
         </div>
 
         <div className="border-t border-slate-200 pt-6 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold text-slate-800">4. Ngưỡng Chống Gian lận &amp; Hold trước Commit</h2>
             <span className="text-xs font-mono text-slate-500">Rule Version: v{ruleVersion}</span>
           </div>
@@ -372,30 +447,56 @@ export default function RuleConfigPage() {
         {versions.length === 0 ? (
           <p className="text-sm text-slate-500">Chưa có bản ghi lịch sử chỉnh sửa rule.</p>
         ) : (
-          <div className="overflow-x-auto text-xs">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500 uppercase">
-                  <th className="py-2 px-3">Ver</th>
-                  <th className="py-2 px-3">Earn / Redeem (VND)</th>
-                  <th className="py-2 px-3">Expiry</th>
-                  <th className="py-2 px-3">Auto-Hold</th>
-                  <th className="py-2 px-3">Người sửa</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {versions.map((v) => (
-                  <tr key={v.id}>
-                    <td className="py-2 px-3 font-mono font-semibold">v{v.ruleVersion}</td>
-                    <td className="py-2 px-3">{v.earnVndPerPoint} / {v.redeemValueVndPerPoint}</td>
-                    <td className="py-2 px-3">{v.pointExpiryDays}d</td>
-                    <td className="py-2 px-3">{v.autoHoldEnabled ? 'Bật' : 'Tắt'}</td>
-                    <td className="py-2 px-3">{v.changedBy}</td>
+          <>
+            {/* Mobile card view */}
+            <div className="md:hidden space-y-2.5 text-xs">
+              {versions.map((v) => (
+                <article key={v.id} className="border border-slate-200 rounded-lg p-3 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-slate-900">v{v.ruleVersion}</span>
+                    <span className="text-slate-500">{v.autoHoldEnabled ? 'Auto-Hold: Bật' : 'Auto-Hold: Tắt'}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-slate-700">
+                    <div>
+                      <span className="text-slate-500">Earn / Redeem: </span>
+                      <strong>{v.earnVndPerPoint} / {v.redeemValueVndPerPoint}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Expiry: </span>
+                      <strong>{v.pointExpiryDays}d</strong>
+                    </div>
+                  </div>
+                  <div className="text-slate-500 break-all">Người sửa: {v.changedBy}</div>
+                </article>
+              ))}
+            </div>
+
+            {/* Desktop & Tablet table view */}
+            <div className="hidden md:block portal-table-scroll text-xs">
+              <table className="w-full min-w-[540px] text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 uppercase">
+                    <th className="py-2 px-3">Ver</th>
+                    <th className="py-2 px-3">Earn / Redeem (VND)</th>
+                    <th className="py-2 px-3">Expiry</th>
+                    <th className="py-2 px-3">Auto-Hold</th>
+                    <th className="py-2 px-3">Người sửa</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {versions.map((v) => (
+                    <tr key={v.id}>
+                      <td className="py-2 px-3 font-mono font-semibold">v{v.ruleVersion}</td>
+                      <td className="py-2 px-3">{v.earnVndPerPoint} / {v.redeemValueVndPerPoint}</td>
+                      <td className="py-2 px-3">{v.pointExpiryDays}d</td>
+                      <td className="py-2 px-3">{v.autoHoldEnabled ? 'Bật' : 'Tắt'}</td>
+                      <td className="py-2 px-3 break-all">{v.changedBy}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
@@ -405,12 +506,12 @@ export default function RuleConfigPage() {
           {modules.map((m) => {
             const meta = moduleStatusMeta(m.status);
             return (
-              <div key={m.moduleCode} className="border border-slate-200 rounded p-3 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-semibold text-slate-900">{m.displayName} ({m.moduleCode})</div>
-                  <div className="text-slate-500 mt-0.5">{m.description}</div>
+              <div key={m.moduleCode} className="min-w-0 border border-slate-200 rounded p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900 break-words">{m.displayName} ({m.moduleCode})</div>
+                  <div className="text-slate-500 mt-0.5 break-words">{m.description}</div>
                 </div>
-                <div className="text-right shrink-0 space-y-1">
+                <div className="sm:text-right shrink-0 space-y-1">
                   <div className="font-semibold text-slate-700">{meta.label}</div>
                   {!readOnly && m.status === 'AVAILABLE' && (
                     <button

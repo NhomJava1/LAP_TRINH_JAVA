@@ -413,19 +413,26 @@ test('proposal capacity recovers by pruning expired unsubmitted grants while ret
 test('loyalty campaign creation and transition tools require human confirmation and block replays', async (t) => {
   const calls: Array<{ op: string; args: unknown }> = [];
   const client = await connectWriteClient(t, createStubSdk(calls));
+  const nowMs = Date.now();
+  const startsAt = new Date(nowMs + 24 * 60 * 60 * 1000).toISOString();
+  const endsAt = new Date(nowMs + 3 * 24 * 60 * 60 * 1000).toISOString();
 
   const prepCampaign = await client.callTool({
     name: 'prepare_loyalty_campaign',
     arguments: {
       name: 'Flash Weekend Multiplier',
-      startsAt: '2026-12-10T00:00:00Z',
-      endsAt: '2026-12-12T00:00:00Z',
+      startsAt,
+      endsAt,
       totalBudgetPoints: 2000,
       multiplier: 2,
     },
   });
+  assert.notEqual(prepCampaign.isError, true, firstTextContent(prepCampaign));
   const prepJson = JSON.parse(firstTextContent(prepCampaign));
   assert.equal(prepJson.status, 'AWAITING_HUMAN_CONFIRMATION');
+  assert.equal(prepJson.perCustomerCapPoints, 500);
+  assert.equal(prepJson.perTransactionCapPoints, 100);
+  assert.equal(prepJson.multiplier, 2);
   assert.equal(calls.length, 0);
 
   const confirmCampaign = await client.callTool({
@@ -436,6 +443,16 @@ test('loyalty campaign creation and transition tools require human confirmation 
   assert.equal(confJson.status, 'EXECUTED');
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.op, 'createCampaign');
+  assert.deepEqual(calls[0]?.args, {
+    name: 'Flash Weekend Multiplier',
+    startsAt,
+    endsAt,
+    totalBudgetPoints: 2000,
+    perCustomerCapPoints: 500,
+    perTransactionCapPoints: 100,
+    multiplier: 2,
+    audienceCustomerIds: undefined,
+  });
 
   const replayCampaign = await client.callTool({
     name: 'confirm_loyalty_campaign',
@@ -477,4 +494,189 @@ test('loyalty campaign creation and transition tools require human confirmation 
   assert.equal(JSON.parse(firstTextContent(execTransition)).status, 'EXECUTED');
   assert.equal(calls.length, 2);
   assert.equal(calls[1]?.op, 'transitionCampaign');
+});
+
+test('prepare_loyalty_campaign persists CampaignService-aligned defaults when omitted', async (t) => {
+  const calls: Array<{ op: string; args: unknown }> = [];
+  const client = await connectWriteClient(t, createStubSdk(calls));
+  const nowMs = Date.now();
+  const startsAt = new Date(nowMs + 60 * 60 * 1000).toISOString();
+  const endsAt = new Date(nowMs + 25 * 60 * 60 * 1000).toISOString();
+
+  const prep = await client.callTool({
+    name: 'prepare_loyalty_campaign',
+    arguments: {
+      name: 'Default Caps Campaign',
+      startsAt,
+      endsAt,
+      totalBudgetPoints: 10000,
+    },
+  });
+  assert.notEqual(prep.isError, true, firstTextContent(prep));
+  const prepJson = JSON.parse(firstTextContent(prep));
+  assert.equal(prepJson.perCustomerCapPoints, 500);
+  assert.equal(prepJson.perTransactionCapPoints, 100);
+  assert.equal(prepJson.multiplier, 1.5);
+
+  const confirmed = await client.callTool({
+    name: 'confirm_loyalty_campaign',
+    arguments: { confirmationToken: prepJson.confirmationToken, humanApproved: true },
+  });
+  assert.notEqual(confirmed.isError, true, firstTextContent(confirmed));
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], {
+    op: 'createCampaign',
+    args: {
+      name: 'Default Caps Campaign',
+      startsAt,
+      endsAt,
+      totalBudgetPoints: 10000,
+      perCustomerCapPoints: 500,
+      perTransactionCapPoints: 100,
+      multiplier: 1.5,
+      audienceCustomerIds: undefined,
+    },
+  });
+});
+
+test('prepare_loyalty_campaign rejects invalid caps, multipliers, and schedules matching CampaignService', async (t) => {
+  const calls: Array<{ op: string; args: unknown }> = [];
+  const client = await connectWriteClient(t, createStubSdk(calls));
+  const nowMs = Date.now();
+  const futureStart = new Date(nowMs + 2 * 60 * 60 * 1000).toISOString();
+  const futureEnd = new Date(nowMs + 26 * 60 * 60 * 1000).toISOString();
+  const pastStart = new Date(nowMs - 60 * 1000).toISOString();
+
+  const invalidCases: Array<{ label: string; args: Record<string, unknown> }> = [
+    {
+      label: 'zero perCustomerCapPoints',
+      args: { name: 'Bad Cap', startsAt: futureStart, endsAt: futureEnd, totalBudgetPoints: 1000, perCustomerCapPoints: 0 },
+    },
+    {
+      label: 'negative perCustomerCapPoints',
+      args: { name: 'Bad Cap', startsAt: futureStart, endsAt: futureEnd, totalBudgetPoints: 1000, perCustomerCapPoints: -10 },
+    },
+    {
+      label: 'zero perTransactionCapPoints',
+      args: { name: 'Bad Tx Cap', startsAt: futureStart, endsAt: futureEnd, totalBudgetPoints: 1000, perTransactionCapPoints: 0 },
+    },
+    {
+      label: 'negative perTransactionCapPoints',
+      args: { name: 'Bad Tx Cap', startsAt: futureStart, endsAt: futureEnd, totalBudgetPoints: 1000, perTransactionCapPoints: -5 },
+    },
+    {
+      label: 'multiplier equal to 1',
+      args: { name: 'Bad Mult 1', startsAt: futureStart, endsAt: futureEnd, totalBudgetPoints: 1000, multiplier: 1 },
+    },
+    {
+      label: 'multiplier below 1',
+      args: { name: 'Bad Mult 0.5', startsAt: futureStart, endsAt: futureEnd, totalBudgetPoints: 1000, multiplier: 0.5 },
+    },
+    {
+      label: 'multiplier rounding to 1.0000 (1.00001)',
+      args: { name: 'Bad Mult 1.00001', startsAt: futureStart, endsAt: futureEnd, totalBudgetPoints: 1000, multiplier: 1.00001 },
+    },
+    {
+      label: 'multiplier above 100 (100.01)',
+      args: { name: 'Bad Mult 100.01', startsAt: futureStart, endsAt: futureEnd, totalBudgetPoints: 1000, multiplier: 100.01 },
+    },
+    {
+      label: 'multiplier above 100 (101)',
+      args: { name: 'Bad Mult 101', startsAt: futureStart, endsAt: futureEnd, totalBudgetPoints: 1000, multiplier: 101 },
+    },
+    {
+      label: 'past startsAt',
+      args: { name: 'Past Start', startsAt: pastStart, endsAt: futureEnd, totalBudgetPoints: 1000 },
+    },
+    {
+      label: 'endsAt equal to startsAt',
+      args: { name: 'Zero Duration', startsAt: futureStart, endsAt: futureStart, totalBudgetPoints: 1000 },
+    },
+    {
+      label: 'endsAt before startsAt',
+      args: { name: 'Reversed Dates', startsAt: futureEnd, endsAt: futureStart, totalBudgetPoints: 1000 },
+    },
+    {
+      label: 'invalid date string',
+      args: { name: 'Invalid Date', startsAt: 'not-a-valid-date', endsAt: futureEnd, totalBudgetPoints: 1000 },
+    },
+    {
+      label: 'timezone-less startsAt',
+      args: { name: 'No Tz Date', startsAt: '2099-12-31T10:00:00', endsAt: '2099-12-31T12:00:00Z', totalBudgetPoints: 1000 },
+    },
+    {
+      label: 'date-only startsAt',
+      args: { name: 'Date Only', startsAt: '2099-12-31', endsAt: '2099-12-31T12:00:00Z', totalBudgetPoints: 1000 },
+    },
+    {
+      label: 'whitespace-only audienceCustomerIds',
+      args: { name: 'Blank Audience', startsAt: futureStart, endsAt: futureEnd, totalBudgetPoints: 1000, audienceCustomerIds: ['   '] },
+    },
+  ];
+
+  for (const testCase of invalidCases) {
+    const result = await client.callTool({
+      name: 'prepare_loyalty_campaign',
+      arguments: testCase.args,
+    });
+    assert.equal(result.isError, true, `Expected rejection for ${testCase.label}`);
+  }
+
+  // Multiplier 1.0001 (smallest valid scale-4 value > 1) and 100 are accepted by CampaignService
+  const validMinMult = await client.callTool({
+    name: 'prepare_loyalty_campaign',
+    arguments: {
+      name: 'Min Multiplier Campaign',
+      startsAt: futureStart,
+      endsAt: futureEnd,
+      totalBudgetPoints: 1000,
+      multiplier: 1.0001,
+    },
+  });
+  assert.notEqual(validMinMult.isError, true, firstTextContent(validMinMult));
+  assert.equal(JSON.parse(firstTextContent(validMinMult)).multiplier, 1.0001);
+
+  const validMaxMult = await client.callTool({
+    name: 'prepare_loyalty_campaign',
+    arguments: {
+      name: 'Max Multiplier Campaign',
+      startsAt: futureStart,
+      endsAt: futureEnd,
+      totalBudgetPoints: 1000,
+      multiplier: 100,
+    },
+  });
+  assert.notEqual(validMaxMult.isError, true, firstTextContent(validMaxMult));
+  assert.equal(JSON.parse(firstTextContent(validMaxMult)).multiplier, 100);
+  assert.equal(calls.length, 0);
+});
+
+test('prepare_loyalty_campaign rejects startsAt equal to current time (startsAt == now)', async (t) => {
+  const frozenNow = Date.parse('2030-01-15T12:00:00.000Z');
+  t.mock.method(Date, 'now', () => frozenNow);
+  const calls: Array<{ op: string; args: unknown }> = [];
+  const client = await connectWriteClient(t, createStubSdk(calls));
+
+  const equalNowResult = await client.callTool({
+    name: 'prepare_loyalty_campaign',
+    arguments: {
+      name: 'Exact Now Start',
+      startsAt: '2030-01-15T12:00:00.000Z',
+      endsAt: '2030-01-16T12:00:00.000Z',
+      totalBudgetPoints: 1000,
+    },
+  });
+  assert.equal(equalNowResult.isError, true, 'startsAt == now must be rejected');
+
+  const offsetFutureResult = await client.callTool({
+    name: 'prepare_loyalty_campaign',
+    arguments: {
+      name: 'Offset ISO Future Start',
+      startsAt: '2030-01-15T19:00:01+07:00',
+      endsAt: '2030-01-16T19:00:01+07:00',
+      totalBudgetPoints: 1000,
+    },
+  });
+  assert.notEqual(offsetFutureResult.isError, true, firstTextContent(offsetFutureResult));
+  assert.equal(calls.length, 0);
 });

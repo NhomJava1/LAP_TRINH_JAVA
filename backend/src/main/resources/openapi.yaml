@@ -114,6 +114,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/portal/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Đăng xuất và thu hồi JWT Bearer token hiện tại (hoặc tất cả phiên)
+      operationId: logoutPortal
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: allSessions
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Nếu true, tăng tokenVersion của user để vô hiệu hóa toàn bộ JWT đã phát hành trước đó
+      responses:
+        '200':
+          description: Đăng xuất thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  loggedOut:
+                    type: boolean
+        '401':
+          description: Token không hợp lệ hoặc đã bị thu hồi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/portal/auth/oidc/status:
     get:
       tags: [Auth]

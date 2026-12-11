@@ -52,9 +52,9 @@ interface PendingCampaignProposal {
   startsAt: string;
   endsAt: string;
   totalBudgetPoints: number;
-  perCustomerCapPoints?: number;
-  perTransactionCapPoints?: number;
-  multiplier?: number;
+  perCustomerCapPoints: number;
+  perTransactionCapPoints: number;
+  multiplier: number;
   audienceCustomerIds?: string[];
   expiresAtMs: number;
   state: ProposalState;
@@ -82,6 +82,9 @@ function pruneExpiredProposals<T extends { state: ProposalState; expiresAtMs: nu
 
 const PROPOSAL_TTL_MS = 5 * 60 * 1000;
 const MAX_PENDING_GRANTS = 1000;
+const DEFAULT_CAMPAIGN_PER_CUSTOMER_CAP_POINTS = 500;
+const DEFAULT_CAMPAIGN_PER_TRANSACTION_CAP_POINTS = 100;
+const DEFAULT_CAMPAIGN_MULTIPLIER = 1.5;
 
 function jsonContent(payload: unknown) {
   return {
@@ -389,18 +392,38 @@ export function createOctaPointMcpServer(
         description:
           'Stage a DRAFT loyalty campaign proposal and return a confirmationToken. Does NOT create the campaign until confirm_loyalty_campaign is called with humanApproved=true.',
         inputSchema: {
-          name: z.string().min(2).max(160),
-          startsAt: z.string().min(10),
-          endsAt: z.string().min(10),
+          name: z.string().trim().min(2).max(160),
+          startsAt: z.string().datetime({ offset: true }),
+          endsAt: z.string().datetime({ offset: true }),
           totalBudgetPoints: z.number().int().positive(),
-          perCustomerCapPoints: z.number().int().nonnegative().optional(),
-          perTransactionCapPoints: z.number().int().nonnegative().optional(),
-          multiplier: z.number().positive().max(10).optional(),
-          audienceCustomerIds: z.array(z.string().min(1).max(128)).max(100).optional(),
+          perCustomerCapPoints: z.number().int().positive().optional(),
+          perTransactionCapPoints: z.number().int().positive().optional(),
+          multiplier: z
+            .number()
+            .gt(1)
+            .max(100)
+            .refine(
+              (v) => Math.round(v * 10000) > 10000,
+              'multiplier must remain greater than 1 after rounding to 4 decimal places',
+            )
+            .optional(),
+          audienceCustomerIds: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
         },
       },
       async (args) => {
         const now = Date.now();
+        const startsAtMs = Date.parse(args.startsAt);
+        const endsAtMs = Date.parse(args.endsAt);
+        if (!Number.isFinite(startsAtMs) || !Number.isFinite(endsAtMs)) {
+          throw new Error('startsAt and endsAt must be valid ISO-8601 date strings.');
+        }
+        if (startsAtMs <= now) {
+          throw new Error('startsAt must be in the future.');
+        }
+        if (startsAtMs >= endsAtMs) {
+          throw new Error('endsAt must be strictly after startsAt.');
+        }
+
         pruneExpiredProposals(pendingCampaigns, now);
         if (pendingCampaigns.size >= MAX_PENDING_GRANTS) {
           throw new Error('Too many pending campaign proposals; resolve existing proposals first.');
@@ -408,15 +431,19 @@ export function createOctaPointMcpServer(
 
         const confirmationToken = `cmp_${crypto.randomBytes(8).toString('hex')}`;
         const expiresAtMs = now + PROPOSAL_TTL_MS;
+        const perCustomerCapPoints = args.perCustomerCapPoints ?? DEFAULT_CAMPAIGN_PER_CUSTOMER_CAP_POINTS;
+        const perTransactionCapPoints = args.perTransactionCapPoints ?? DEFAULT_CAMPAIGN_PER_TRANSACTION_CAP_POINTS;
+        const multiplier = args.multiplier ?? DEFAULT_CAMPAIGN_MULTIPLIER;
+
         const proposal: PendingCampaignProposal = {
           confirmationToken,
           name: args.name,
           startsAt: args.startsAt,
           endsAt: args.endsAt,
           totalBudgetPoints: args.totalBudgetPoints,
-          perCustomerCapPoints: args.perCustomerCapPoints,
-          perTransactionCapPoints: args.perTransactionCapPoints,
-          multiplier: args.multiplier,
+          perCustomerCapPoints,
+          perTransactionCapPoints,
+          multiplier,
           audienceCustomerIds: args.audienceCustomerIds,
           expiresAtMs,
           state: 'awaiting_confirmation',
@@ -430,9 +457,9 @@ export function createOctaPointMcpServer(
           startsAt: proposal.startsAt,
           endsAt: proposal.endsAt,
           totalBudgetPoints: proposal.totalBudgetPoints,
-          perCustomerCapPoints: proposal.perCustomerCapPoints ?? 0,
-          perTransactionCapPoints: proposal.perTransactionCapPoints ?? 0,
-          multiplier: proposal.multiplier ?? 1,
+          perCustomerCapPoints: proposal.perCustomerCapPoints,
+          perTransactionCapPoints: proposal.perTransactionCapPoints,
+          multiplier: proposal.multiplier,
           audienceCustomerIds: proposal.audienceCustomerIds ?? [],
           expiresAt: new Date(expiresAtMs).toISOString(),
           instruction:
