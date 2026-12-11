@@ -1,5 +1,4 @@
 <div align="center">
-  <img src="frontend/app/icon.svg" alt="OctaPoint Logo" width="56" height="56" />
   <h1>OctaPoint — Credit-as-a-Service Platform</h1>
   <p>
     Nền tảng quản lý tín dụng và điểm thưởng đa doanh nghiệp (multi-tenant), tích hợp settlement bất đồng bộ lên <strong>Sui Blockchain</strong>, <strong>TypeScript / Java SDK</strong> ký HMAC-SHA256 và <strong>MCP Server</strong> cho AI Agent.
