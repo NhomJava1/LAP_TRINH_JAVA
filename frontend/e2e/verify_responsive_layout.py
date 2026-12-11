@@ -31,6 +31,7 @@ PUBLIC_AUTH_ROUTES = [
     "/login",
     "/register",
     "/onboarding/google",
+    "/c/highlands-demo",
 ]
 
 MERCHANT_ROUTES = [
@@ -38,6 +39,7 @@ MERCHANT_ROUTES = [
     "/merchant/analytics",
     "/merchant/history",
     "/merchant/transactions",
+    "/merchant/rewards",
     "/merchant/api-keys",
     "/merchant/rule-config",
     "/merchant/campaigns",
@@ -70,6 +72,7 @@ REPRESENTATIVE_SCREENSHOT_ROUTES = {
     "/merchant",
     "/merchant/analytics",
     "/merchant/history",
+    "/merchant/rewards",
     "/merchant/api-keys",
     "/merchant/rule-config",
     "/merchant/campaigns",
@@ -555,6 +558,150 @@ def build_mock_payloads(cfg: MockConfig) -> dict[str, Any]:
             "ruleVersion": 4,
             "updatedAt": "2026-12-08T09:30:00Z",
         },
+        "/api/portal/branding": {
+            "tenantId": "tenant_01HZX9ABCD123456",
+            "name": "Highlands Coffee Demo",
+            "slug": "highlands-demo",
+            "brandColor": "#087f70",
+            "logoUrl": "",
+            "publicUrl": "/c/highlands-demo",
+        },
+        "/api/portal/rewards": [
+            {
+                "id": "rew_01JXYZ_ESPRESSO",
+                "tenantId": "tenant_01HZX9ABCD123456",
+                "title": "Ly Phin Sữa Đá Miễn Phí",
+                "description": "Đổi ngay tại quầy hoặc mang đi, áp dụng mọi kích cỡ M.",
+                "pointsCost": 150,
+                "imageUrl": None,
+                "stockTotal": 50,
+                "stockRemaining": 24,
+                "voucherExpiryDays": 30,
+                "active": True,
+                "createdAt": "2026-12-01T08:00:00Z",
+                "updatedAt": "2026-12-09T09:00:00Z",
+            },
+            {
+                "id": "rew_02JXYZ_CAKE",
+                "tenantId": "tenant_01HZX9ABCD123456",
+                "title": "Bánh Mousse Matcha",
+                "description": "Áp dụng tại toàn bộ chi nhánh khu vực TP.HCM.",
+                "pointsCost": 300,
+                "imageUrl": None,
+                "stockTotal": 20,
+                "stockRemaining": 8,
+                "voucherExpiryDays": 14,
+                "active": True,
+                "createdAt": "2026-12-03T10:00:00Z",
+                "updatedAt": "2026-12-09T09:00:00Z",
+            },
+        ],
+        "/api/public/c/highlands-demo": {
+            "tenant": {
+                "id": "tenant_01HZX9ABCD123456",
+                "name": "Highlands Coffee Demo",
+                "slug": "highlands-demo",
+                "brandColor": "#087f70",
+                "logoUrl": None,
+            },
+            "rules": {
+                "earnVndPerPoint": 1000,
+                "redeemValueVndPerPoint": 100,
+                "pointExpiryDays": 365,
+                "silverThresholdPoints": 500,
+                "goldThresholdPoints": 2000,
+                "silverMultiplier": 1.2,
+                "goldMultiplier": 1.5,
+            },
+            "rewards": [
+                {
+                    "id": "rew_01JXYZ_ESPRESSO",
+                    "tenantId": "tenant_01HZX9ABCD123456",
+                    "title": "Ly Phin Sữa Đá Miễn Phí",
+                    "description": "Đổi ngay tại quầy hoặc mang đi.",
+                    "pointsCost": 150,
+                    "imageUrl": None,
+                    "stockTotal": 50,
+                    "stockRemaining": 24,
+                    "voucherExpiryDays": 30,
+                    "active": True,
+                    "createdAt": "2026-12-01T08:00:00Z",
+                    "updatedAt": "2026-12-09T09:00:00Z",
+                }
+            ],
+        },
+        "/api/customer/wallet": {
+            "customer": {
+                "accountId": "cacc_demo_01",
+                "customerId": "+84901234567",
+                "phone": "+84901234567",
+                "displayName": "Minh Nguyễn",
+            },
+            "tenant": {
+                "id": "tenant_01HZX9ABCD123456",
+                "name": "Highlands Coffee Demo",
+                "slug": "highlands-demo",
+                "brandColor": "#087f70",
+                "logoUrl": None,
+            },
+            "balance": 650,
+            "spendableBalance": 650,
+            "lifetimeEarnedPoints": 850,
+            "tier": "SILVER",
+            "nextTier": "GOLD",
+            "pointsToNextTier": 1150,
+            "progressPercent": 23,
+            "rules": {
+                "earnVndPerPoint": 1000,
+                "redeemValueVndPerPoint": 100,
+                "pointExpiryDays": 365,
+                "silverThresholdPoints": 500,
+                "goldThresholdPoints": 2000,
+                "silverMultiplier": 1.2,
+                "goldMultiplier": 1.5,
+            },
+        },
+        "/api/customer/rewards": [
+            {
+                "id": "rew_01JXYZ_ESPRESSO",
+                "tenantId": "tenant_01HZX9ABCD123456",
+                "title": "Ly Phin Sữa Đá Miễn Phí",
+                "description": "Đổi ngay tại quầy hoặc mang đi.",
+                "pointsCost": 150,
+                "imageUrl": None,
+                "stockTotal": 50,
+                "stockRemaining": 24,
+                "voucherExpiryDays": 30,
+                "active": True,
+                "createdAt": "2026-12-01T08:00:00Z",
+                "updatedAt": "2026-12-09T09:00:00Z",
+            }
+        ],
+        "/api/customer/vouchers": [
+            {
+                "id": "vch_demo_01",
+                "rewardId": "rew_01JXYZ_ESPRESSO",
+                "rewardTitle": "Ly Phin Sữa Đá Miễn Phí",
+                "code": "OP-DEMO-9088",
+                "pointsSpent": 150,
+                "status": "ACTIVE",
+                "expiresAt": "2027-01-15T23:59:59Z",
+                "redeemedAt": None,
+                "createdAt": "2026-12-09T10:00:00Z",
+            }
+        ],
+        "/api/customer/transactions": [
+            {
+                "transactionId": "tx_demo_cust_1",
+                "type": "ISSUE",
+                "points": 150,
+                "amountVnd": 150000,
+                "orderId": "ORD-DEMO-01",
+                "appliedTier": "SILVER",
+                "expiresAt": "2027-12-09T23:59:59Z",
+                "createdAt": "2026-12-09T10:00:00Z",
+            }
+        ],
         "/api/portal/rules/versions": [
             {"id": "rv_4", "ruleVersion": 4, "earnVndPerPoint": 1000, "redeemValueVndPerPoint": 100, "pointExpiryDays": 365, "autoHoldEnabled": True, "changedBy": "owner@highlands-demo.vn", "createdAt": "2026-12-08T09:30:00Z"},
             {"id": "rv_3", "ruleVersion": 3, "earnVndPerPoint": 1000, "redeemValueVndPerPoint": 80, "pointExpiryDays": 180, "autoHoldEnabled": False, "changedBy": "owner@highlands-demo.vn", "createdAt": "2026-11-15T14:20:00Z"},
@@ -1015,6 +1162,18 @@ def install_api_routes(context: BrowserContext, cfg: MockConfig) -> None:
                     "encryptionMode": "SEAL_HYBRID",
                     "suiTxDigest": "7b9f2c4e8a1d3f5b6c9e0a2d4f6b8c1e3a5d7f9b0c2e4a6d8f1b3c5e7a9d0b2c",
                     "checkedAt": "2026-12-09T17:05:00Z",
+                }),
+            )
+            return
+
+        if path == "/api/customer/qr-token" and method == "POST":
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({
+                    "qrToken": "OPQR1.bW9ja19wYXlsb2Fk.bW9ja19zaWc",
+                    "expiresAt": "2027-01-01T00:01:00Z",
+                    "ttlSeconds": 60,
                 }),
             )
             return
@@ -1744,10 +1903,10 @@ def verify_interactive_and_conditional_states(
         try:
             page.goto(f"{base_url}/merchant/transactions", wait_until="domcontentloaded", timeout=20_000)
             wait_for_page_ready(page)
-            page.fill('input[placeholder="CUST-001"]', "CUST-VIP-LONG-IDENTIFIER-2026-0001")
-            page.fill('input[placeholder="ORD-2026-001"]', "ORD-HELD-2026-888")
+            page.fill('input[placeholder="VD: 0901234567 hoặc CUST-001"]', "CUST-VIP-LONG-IDENTIFIER-2026-0001")
+            page.fill('#tx-order-id', "ORD-HELD-2026-888")
             page.fill('input[type="number"]', "9000000")
-            page.click('button[type="submit"]')
+            page.click('button[type="submit"]:has-text("Cấp điểm")')
             page.wait_for_selector("text=HELD", timeout=5_000)
             audit_issues, _ = run_dom_audit(page)
             issues.extend(audit_issues)
@@ -1756,10 +1915,10 @@ def verify_interactive_and_conditional_states(
 
             # Now test pending idempotency banner via 500 error
             cfg.tx_mode = "error_500"
-            page.fill('input[placeholder="CUST-001"]', "CUST-VIP-LONG-IDENTIFIER-2026-0001")
-            page.fill('input[placeholder="ORD-2026-001"]', "ORD-PENDING-2026-999")
+            page.fill('input[placeholder="VD: 0901234567 hoặc CUST-001"]', "CUST-VIP-LONG-IDENTIFIER-2026-0001")
+            page.fill('#tx-order-id', "ORD-PENDING-2026-999")
             page.fill('input[type="number"]', "150000")
-            page.click('button[type="submit"]')
+            page.click('button[type="submit"]:has-text("Cấp điểm")')
             page.wait_for_selector("text=Yêu cầu trước chưa xác nhận được kết quả", timeout=5_000)
             audit_issues2, _ = run_dom_audit(page)
             issues.extend(audit_issues2)
@@ -1914,6 +2073,38 @@ def verify_interactive_and_conditional_states(
                 results.append(CheckResult(name=f"regression:table_hittest:{route}", viewport=f"{vw}x{vh}", passed=False, issues=issues))
             finally:
                 ctx.close()
+
+    # 11. Interactive: Authenticated Customer PWA (/c/highlands-demo) at mobile & desktop
+    for vw, vh in [(375, 812), (1440, 900)]:
+        cfg = MockConfig()
+        ctx, page, page_errors = create_context(browser, vw, vh, cfg, auth_state=None)
+        customer_session = {
+            "token": "mock-customer-jwt",
+            "customer": {
+                "accountId": "cacc_demo_01",
+                "customerId": "+84901234567",
+                "phone": "+84901234567",
+                "displayName": "Minh Nguyễn",
+            },
+        }
+        ctx.add_init_script(
+            f"window.localStorage.setItem('octapoint.customer.session.highlands-demo', {json.dumps(json.dumps(customer_session))});"
+        )
+        issues = []
+        try:
+            page.goto(f"{base_url}/c/highlands-demo", wait_until="domcontentloaded", timeout=20_000)
+            wait_for_page_ready(page)
+            page.wait_for_selector("text=Highlands Coffee Demo", timeout=5_000)
+            audit_issues, _ = run_dom_audit(page)
+            issues.extend(audit_issues)
+            if page_errors:
+                issues.extend([f"pageerror: {e}" for e in page_errors])
+            results.append(CheckResult(name="interactive:customer_pwa_authenticated", viewport=f"{vw}x{vh}", passed=len(issues) == 0, issues=issues))
+        except Exception as exc:
+            issues.append(f"exception: {exc}")
+            results.append(CheckResult(name="interactive:customer_pwa_authenticated", viewport=f"{vw}x{vh}", passed=False, issues=issues))
+        finally:
+            ctx.close()
 
     return results
 

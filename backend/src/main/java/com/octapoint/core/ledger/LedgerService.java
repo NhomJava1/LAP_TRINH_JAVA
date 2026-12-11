@@ -6,11 +6,13 @@ import com.octapoint.core.anomaly.AnomalyService;
 import com.octapoint.core.anomaly.HeldTransaction;
 import com.octapoint.core.campaign.CampaignEvaluation;
 import com.octapoint.core.campaign.CampaignService;
+import com.octapoint.core.governance.GovernanceService;
 import com.octapoint.core.metrics.OctaPointMetrics;
 import com.octapoint.core.outbox.OutboxEvent;
 import com.octapoint.core.outbox.OutboxEventRepository;
 import com.octapoint.core.shared.ApiException;
 import com.octapoint.core.shared.HmacCodec;
+import com.octapoint.core.shared.PhoneNormalizer;
 import com.octapoint.core.tenant.Tenant;
 import com.octapoint.core.tenant.TenantRule;
 import com.octapoint.core.tenant.TenantService;
@@ -54,6 +56,7 @@ public class LedgerService {
     private final BalanceCacheService balanceCacheService;
     private final CampaignService campaignService;
     private final TenantService tenantService;
+    private final GovernanceService governanceService;
     private final AnomalyService anomalyService;
     private final OctaPointMetrics metrics;
     private final ObjectMapper objectMapper;
@@ -70,6 +73,7 @@ public class LedgerService {
             BalanceCacheService balanceCacheService,
             CampaignService campaignService,
             TenantService tenantService,
+            GovernanceService governanceService,
             AnomalyService anomalyService,
             OctaPointMetrics metrics,
             ObjectMapper objectMapper,
@@ -84,6 +88,7 @@ public class LedgerService {
         this.balanceCacheService = balanceCacheService;
         this.campaignService = campaignService;
         this.tenantService = tenantService;
+        this.governanceService = governanceService;
         this.anomalyService = anomalyService;
         this.metrics = metrics;
         this.objectMapper = objectMapper;
@@ -130,7 +135,7 @@ public class LedgerService {
         }
 
         Tenant tenant = requireApprovedTenant(tenantId);
-        String cleanCustomerId = customerId.trim();
+        String cleanCustomerId = PhoneNormalizer.normalizeCustomerId(customerId);
         String cleanOrderId = normalizeOrderId(orderId);
         String scopedIdemKey = tenant.getId() + ":ISSUE:" + idempotencyKey.trim();
         String requestHash = HmacCodec.sha256Hex("ISSUE|" + cleanCustomerId + "|" + cleanOrderId + "|" + amountVnd);
@@ -194,6 +199,8 @@ public class LedgerService {
             points = Math.addExact(points, campaignBonusPoints);
 
             long nextSeq = customer.getChainSeq() + 1;
+            boolean onchainEnabled = governanceService.isOnchainSettlementEnabled(tenant);
+            long nextOnchainSeq = prepareOnchainSequence(customer, customer.getBalance(), onchainEnabled);
             long newBalance = customer.getBalance() + points;
             customer.setChainSeq(nextSeq);
             customer.setBalance(newBalance);
@@ -214,32 +221,36 @@ public class LedgerService {
             entry.setChainSeq(nextSeq);
             entry.setAppliedTier(tier);
             entry.setExpiresAt(expiresAt);
+            entry.setSettlementStatus(onchainEnabled ? "PENDING" : "OFFCHAIN_ONLY");
             ledgerEntryRepository.saveAndFlush(entry);
             creditLotService.createIssuedLot(entry);
 
-            String eventId = "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
-            OutboxEvent outbox = new OutboxEvent();
-            outbox.setId(eventId);
-            outbox.setTenantId(tenant.getId());
-            outbox.setCustomerId(cleanCustomerId);
-            outbox.setAggregateType("LEDGER_ENTRY");
-            outbox.setAggregateId(txId);
-            outbox.setEventType("ISSUE");
-            outbox.setStatus("PENDING");
-            outbox.setSettlementMode(settlementMode);
-            outbox.setChainSeq(nextSeq);
-            outbox.setOrderKey(nextSeq);
-            outbox.setPayload(serializePayload(Map.of(
-                    "eventId", eventId,
-                    "transactionId", txId,
-                    "tenantId", tenant.getId(),
-                    "customerId", cleanCustomerId,
-                    "orderId", cleanOrderId,
-                    "points", points,
-                    "campaignBonusPoints", campaignBonusPoints,
-                    "chainSeq", nextSeq
-            )));
-            outboxEventRepository.save(outbox);
+            String eventId = null;
+            if (onchainEnabled) {
+                eventId = "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+                OutboxEvent outbox = new OutboxEvent();
+                outbox.setId(eventId);
+                outbox.setTenantId(tenant.getId());
+                outbox.setCustomerId(cleanCustomerId);
+                outbox.setAggregateType("LEDGER_ENTRY");
+                outbox.setAggregateId(txId);
+                outbox.setEventType("ISSUE");
+                outbox.setStatus("PENDING");
+                outbox.setSettlementMode(settlementMode);
+                outbox.setChainSeq(nextOnchainSeq);
+                outbox.setOrderKey(nextOnchainSeq);
+                outbox.setPayload(serializePayload(Map.of(
+                        "eventId", eventId,
+                        "transactionId", txId,
+                        "tenantId", tenant.getId(),
+                        "customerId", cleanCustomerId,
+                        "orderId", cleanOrderId,
+                        "points", points,
+                        "campaignBonusPoints", campaignBonusPoints,
+                        "chainSeq", nextOnchainSeq
+                )));
+                outboxEventRepository.save(outbox);
+            }
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("transactionId", txId);
@@ -256,8 +267,9 @@ public class LedgerService {
             response.put("expiresAt", expiresAt.toString());
             response.put("balance", newBalance);
             response.put("chainSeq", nextSeq);
+            response.put("onchainSeq", customer.getOnchainSeq());
             response.put("status", "COMPLETED");
-            response.put("settlementStatus", "PENDING");
+            response.put("settlementStatus", entry.getSettlementStatus());
             response.put("settlementMode", settlementMode);
             response.put("createdAt", Instant.now().toString());
 
@@ -297,6 +309,100 @@ public class LedgerService {
         return redeemInternal(tenantId, customerId, orderId, pointsToRedeem, idempotencyKey, actor, true);
     }
 
+    public Map<String, Object> redeemWithAliasesBypassHold(
+            String tenantId,
+            String customerId,
+            String orderId,
+            Long pointsToRedeem,
+            String idempotencyKey,
+            String actor) {
+        if (customerId == null || customerId.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_CUSTOMER_ID", "customerId is required");
+        }
+        if (pointsToRedeem == null || pointsToRedeem <= 0L) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_POINTS", "pointsToRedeem must be a positive integer");
+        }
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "MISSING_IDEMPOTENCY_KEY", "Idempotency-Key header is required");
+        }
+
+        String canonicalId = PhoneNormalizer.normalizeCustomerId(customerId);
+        List<String> aliases = PhoneNormalizer.phoneAliases(canonicalId);
+        if (aliases.size() == 1) {
+            return redeemBypassHold(tenantId, canonicalId, orderId, pointsToRedeem, idempotencyKey, actor);
+        }
+        Tenant tenant = requireApprovedTenant(tenantId);
+        String cleanOrderId = normalizeOrderId(orderId);
+        String scopedIdemKey = tenant.getId() + ":REDEEM:" + idempotencyKey.trim();
+        String requestHash = HmacCodec.sha256Hex("REDEEM|" + canonicalId + "|" + cleanOrderId + "|" + pointsToRedeem);
+
+        // Expiry commits independently, just as it does for a single-customer redemption.
+        aliases.forEach(alias -> creditLotService.expireDueForCustomer(tenantId, alias));
+        IssueTxOutcome outcome = transactionTemplate.execute(status -> {
+            Optional<IdempotencyRecord> existing = idempotencyRecordRepository.findById(scopedIdemKey);
+            if (existing.isPresent()) {
+                return new IssueTxOutcome(handleExistingIdempotency(existing.get(), requestHash), true);
+            }
+
+            // Lock every existing alias in a stable order before checking the combined balance.
+            Map<String, Customer> customers = new LinkedHashMap<>();
+            aliases.stream().sorted().forEach(alias -> customerRepository
+                    .findByIdForUpdate(compositeCustomerId(tenantId, alias))
+                    .ifPresent(customer -> customers.put(alias, customer)));
+            existing = idempotencyRecordRepository.findById(scopedIdemKey);
+            if (existing.isPresent()) {
+                return new IssueTxOutcome(handleExistingIdempotency(existing.get(), requestHash), true);
+            }
+            Instant now = Instant.now();
+            Map<String, Long> balances = new LinkedHashMap<>();
+            long combinedBalance = 0L;
+            for (String alias : aliases) {
+                long balance = customers.containsKey(alias)
+                        ? creditLotService.spendableBalance(tenantId, alias, now) : 0L;
+                balances.put(alias, balance);
+                combinedBalance = Math.addExact(combinedBalance, balance);
+            }
+            if (combinedBalance < pointsToRedeem) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY.value(), "INSUFFICIENT_BALANCE",
+                        "Insufficient credit balance (available=" + combinedBalance + ", requested=" + pointsToRedeem + ")");
+            }
+
+            List<String> debitOrder = new ArrayList<>(aliases);
+            debitOrder.remove(canonicalId);
+            debitOrder.add(canonicalId);
+            long remaining = pointsToRedeem;
+            List<Map<String, Object>> debits = new ArrayList<>();
+            for (String alias : debitOrder) {
+                long debit = Math.min(remaining, balances.get(alias));
+                if (debit <= 0L) {
+                    continue;
+                }
+                String childKey = tenantId + ":REDEEM_ALIAS:" + HmacCodec.sha256Hex(scopedIdemKey + "|" + alias);
+                String childHash = HmacCodec.sha256Hex("REDEEM|" + alias + "|" + cleanOrderId + "|" + debit);
+                // This exact path deliberately preserves the legacy row's customer ID.
+                debits.add(redeemInTx(tenant, alias, cleanOrderId, debit, childKey, childHash, true).response());
+                remaining -= debit;
+                if (remaining == 0L) {
+                    break;
+                }
+            }
+
+            Map<String, Object> response = new LinkedHashMap<>(debits.getLast());
+            response.put("customerId", canonicalId);
+            response.put("pointsRedeemed", pointsToRedeem);
+            response.put("balance", combinedBalance - pointsToRedeem);
+            response.put("remainingBalance", combinedBalance - pointsToRedeem);
+            response.put("debits", debits);
+            saveIdempotencyRecord(scopedIdemKey, tenantId, requestHash, response, HttpStatus.OK.value());
+            return new IssueTxOutcome(response, false);
+        });
+        if (outcome != null && !outcome.fromIdempotency()) {
+            aliases.forEach(alias -> balanceCacheService.evict(tenantId, alias));
+            metrics.recordRedeem();
+        }
+        return outcome != null ? outcome.response() : Map.of();
+    }
+
     private Map<String, Object> redeemInternal(
             String tenantId,
             String customerId,
@@ -316,7 +422,7 @@ public class LedgerService {
         }
 
         Tenant tenant = requireApprovedTenant(tenantId);
-        String cleanCustomerId = customerId.trim();
+        String cleanCustomerId = PhoneNormalizer.normalizeCustomerId(customerId);
         String cleanOrderId = normalizeOrderId(orderId);
         String scopedIdemKey = tenant.getId() + ":REDEEM:" + idempotencyKey.trim();
         String requestHash = HmacCodec.sha256Hex("REDEEM|" + cleanCustomerId + "|" + cleanOrderId + "|" + pointsToRedeem);
@@ -384,6 +490,8 @@ public class LedgerService {
         }
 
         long nextSeq = customer.getChainSeq() + 1;
+        boolean onchainEnabled = governanceService.isOnchainSettlementEnabled(tenant);
+        long nextOnchainSeq = prepareOnchainSequence(customer, customer.getBalance(), onchainEnabled);
         long remainingBalance = spendableBalance - pointsToRedeem;
         customer.setChainSeq(nextSeq);
         customer.setBalance(remainingBalance);
@@ -398,31 +506,35 @@ public class LedgerService {
         entry.setAmount(BigDecimal.valueOf(pointsToRedeem));
         entry.setReferenceId(cleanOrderId);
         entry.setChainSeq(nextSeq);
+        entry.setSettlementStatus(onchainEnabled ? "PENDING" : "OFFCHAIN_ONLY");
         ledgerEntryRepository.saveAndFlush(entry);
         creditLotService.allocateRedemption(tenant.getId(), cleanCustomerId, txId, pointsToRedeem, Instant.now());
 
-        String eventId = "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
-        OutboxEvent outbox = new OutboxEvent();
-        outbox.setId(eventId);
-        outbox.setTenantId(tenant.getId());
-        outbox.setCustomerId(cleanCustomerId);
-        outbox.setAggregateType("LEDGER_ENTRY");
-        outbox.setAggregateId(txId);
-        outbox.setEventType("REDEEM");
-        outbox.setStatus("PENDING");
-        outbox.setSettlementMode(settlementMode);
-        outbox.setChainSeq(nextSeq);
-        outbox.setOrderKey(nextSeq);
-        outbox.setPayload(serializePayload(Map.of(
-                "eventId", eventId,
-                "transactionId", txId,
-                "tenantId", tenant.getId(),
-                "customerId", cleanCustomerId,
-                "orderId", cleanOrderId,
-                "points", pointsToRedeem,
-                "chainSeq", nextSeq
-        )));
-        outboxEventRepository.save(outbox);
+        String eventId = null;
+        if (onchainEnabled) {
+            eventId = "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+            OutboxEvent outbox = new OutboxEvent();
+            outbox.setId(eventId);
+            outbox.setTenantId(tenant.getId());
+            outbox.setCustomerId(cleanCustomerId);
+            outbox.setAggregateType("LEDGER_ENTRY");
+            outbox.setAggregateId(txId);
+            outbox.setEventType("REDEEM");
+            outbox.setStatus("PENDING");
+            outbox.setSettlementMode(settlementMode);
+            outbox.setChainSeq(nextOnchainSeq);
+            outbox.setOrderKey(nextOnchainSeq);
+            outbox.setPayload(serializePayload(Map.of(
+                    "eventId", eventId,
+                    "transactionId", txId,
+                    "tenantId", tenant.getId(),
+                    "customerId", cleanCustomerId,
+                    "orderId", cleanOrderId,
+                    "points", pointsToRedeem,
+                    "chainSeq", nextOnchainSeq
+            )));
+            outboxEventRepository.save(outbox);
+        }
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("transactionId", txId);
@@ -433,8 +545,9 @@ public class LedgerService {
         response.put("remainingBalance", remainingBalance);
         response.put("balance", remainingBalance);
         response.put("chainSeq", nextSeq);
+        response.put("onchainSeq", customer.getOnchainSeq());
         response.put("status", "COMPLETED");
-        response.put("settlementStatus", "PENDING");
+        response.put("settlementStatus", entry.getSettlementStatus());
         response.put("settlementMode", settlementMode);
         response.put("createdAt", Instant.now().toString());
 
@@ -446,7 +559,7 @@ public class LedgerService {
         if (customerId == null || customerId.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_CUSTOMER_ID", "customerId is required");
         }
-        String cleanCustomerId = customerId.trim();
+        String cleanCustomerId = PhoneNormalizer.normalizeCustomerId(customerId);
         Optional<Map<String, Object>> cached = balanceCacheService.get(tenantId, cleanCustomerId);
         if (cached.isPresent()) {
             return cached.get();
@@ -458,6 +571,7 @@ public class LedgerService {
                 creditLotService.spendableBalance(tenantId, cleanCustomerId, now)).orElse(0L);
         long lifetime = customerOpt.map(c -> c.getLifetimeEarnedPoints() != null ? c.getLifetimeEarnedPoints() : 0L).orElse(0L);
         long chainSeq = customerOpt.map(Customer::getChainSeq).orElse(-1L);
+        long onchainSeq = customerOpt.map(Customer::getOnchainSeq).orElse(-1L);
         TenantRule rule = tenantService.getOrCreateRule(tenantId);
         String tier = resolveTier(lifetime, rule);
 
@@ -471,6 +585,8 @@ public class LedgerService {
                 latestSettlementStatus = evtOpt.get().getStatus();
                 latestMode = evtOpt.get().getSettlementMode();
                 latestDigest = evtOpt.get().getTxDigest();
+            } else {
+                latestSettlementStatus = recent.getFirst().getSettlementStatus();
             }
         }
 
@@ -481,6 +597,7 @@ public class LedgerService {
         res.put("lifetimeEarnedPoints", lifetime);
         res.put("tier", tier);
         res.put("chainSeq", chainSeq);
+        res.put("onchainSeq", onchainSeq);
         res.put("settlementStatus", latestSettlementStatus);
         res.put("settlementMode", latestMode);
         res.put("txDigest", latestDigest);
@@ -492,10 +609,42 @@ public class LedgerService {
         return res;
     }
 
+    public Map<String, Object> getAggregatedBalance(String tenantId, String customerId) {
+        if (customerId == null || customerId.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_CUSTOMER_ID", "customerId is required");
+        }
+        String canonicalId = PhoneNormalizer.normalizeCustomerId(customerId);
+        List<String> aliases = PhoneNormalizer.phoneAliases(canonicalId);
+        List<Customer> matchedRows = customerRepository.findByTenantIdAndExternalCustomerIdIn(tenantId, aliases);
+        Instant now = Instant.now();
+        long totalBalance = 0L;
+        long totalLifetime = 0L;
+        for (Customer c : matchedRows) {
+            String extId = c.getExternalCustomerId() != null ? c.getExternalCustomerId() : c.getId();
+            totalBalance = Math.addExact(totalBalance, creditLotService.spendableBalance(tenantId, extId, now));
+            totalLifetime = Math.addExact(totalLifetime,
+                    c.getLifetimeEarnedPoints() != null ? c.getLifetimeEarnedPoints() : 0L);
+        }
+        TenantRule rule = tenantService.getOrCreateRule(tenantId);
+        long silverThreshold = rule.getSilverThresholdPoints() != null ? rule.getSilverThresholdPoints() : 500L;
+        long goldThreshold = rule.getGoldThresholdPoints() != null ? rule.getGoldThresholdPoints() : 2000L;
+        String tier = resolveTier(totalLifetime, rule);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("customerId", canonicalId);
+        out.put("balance", totalBalance);
+        out.put("spendableBalance", totalBalance);
+        out.put("lifetimeEarnedPoints", totalLifetime);
+        out.put("tier", tier);
+        out.put("silverThresholdPoints", silverThreshold);
+        out.put("goldThresholdPoints", goldThreshold);
+        return out;
+    }
+
     public List<Map<String, Object>> getHistory(String tenantId, String customerId) {
-        List<LedgerEntry> entries = (customerId != null && !customerId.isBlank())
-                ? ledgerEntryRepository.findTop100ByTenantIdAndCustomerIdOrderByCreatedAtDesc(tenantId, customerId.trim())
-                : ledgerEntryRepository.findTop100ByTenantIdOrderByCreatedAtDesc(tenantId);
+        List<LedgerEntry> entries = ledgerEntryRepository.findAll(
+                buildHistorySpec(tenantId, customerId, null, null, null),
+                PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "createdAt"))).getContent();
         return mapHistoryEntries(entries);
     }
 
@@ -540,7 +689,8 @@ public class LedgerService {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(cb.equal(root.get("tenantId"), tenantId));
             if (customerId != null && !customerId.isBlank()) {
-                predicates.add(cb.equal(root.get("customerId"), customerId.trim()));
+                predicates.add(root.get("customerId").in(
+                        PhoneNormalizer.phoneAliases(PhoneNormalizer.normalizeCustomerId(customerId))));
             }
             if (type != null && !type.isBlank()) {
                 predicates.add(cb.equal(root.get("type"), type.trim().toUpperCase()));
@@ -574,9 +724,10 @@ public class LedgerService {
             item.put("amountVnd", entry.getAmountVnd());
             item.put("orderId", entry.getReferenceId());
             item.put("chainSeq", entry.getChainSeq());
+            item.put("onchainSeq", evt != null ? evt.getChainSeq() : null);
             item.put("appliedTier", entry.getAppliedTier());
             item.put("expiresAt", entry.getExpiresAt() != null ? entry.getExpiresAt().toString() : null);
-            item.put("settlementStatus", evt != null ? evt.getStatus() : "PENDING");
+            item.put("settlementStatus", evt != null ? evt.getStatus() : entry.getSettlementStatus());
             item.put("settlementMode", evt != null ? evt.getSettlementMode() : settlementMode);
             item.put("txDigest", evt != null ? evt.getTxDigest() : null);
             item.put("lastError", evt != null ? evt.getLastError() : null);
@@ -597,6 +748,7 @@ public class LedgerService {
             row.put("lifetimeEarnedPoints", lifetime);
             row.put("tier", resolveTier(lifetime, rule));
             row.put("chainSeq", c.getChainSeq());
+            row.put("onchainSeq", c.getOnchainSeq());
             row.put("createdAt", c.getCreatedAt() != null ? c.getCreatedAt().toString() : null);
             return row;
         }).toList();
@@ -784,6 +936,18 @@ public class LedgerService {
 
     private String compositeCustomerId(String tenantId, String customerId) {
         return tenantId + ":" + customerId;
+    }
+
+    private long prepareOnchainSequence(Customer customer, long preTxBalance, boolean enabled) {
+        if (!enabled) {
+            return customer.getOnchainSeq();
+        }
+        long next = customer.getOnchainSeq() < 0 ? 0L : Math.addExact(customer.getOnchainSeq(), 1L);
+        customer.setOnchainSeq(next);
+        if (next == 0L && preTxBalance > 0L) {
+            customer.setOnchainBaselinePoints(preTxBalance);
+        }
+        return next;
     }
 
     private String normalizeOrderId(String orderId) {

@@ -36,9 +36,20 @@ app:
       allow-local-targets: true
   settlement:
     mode: MOCK
+    plan-gating-enabled: false
     worker-enabled: false
     poll-interval-ms: 60000
     max-retries: 3
+  customer:
+    jwt-audience: octapoint-customer
+    jwt-ttl-seconds: 604800
+    qr-ttl-seconds: 60
+    qr-nonce-store: memory
+    otp:
+      expose-in-response: true
+      ttl-seconds: 300
+      cooldown-seconds: 30
+      max-attempts: 5
   expiry:
     worker-enabled: false
     poll-interval-ms: 60000

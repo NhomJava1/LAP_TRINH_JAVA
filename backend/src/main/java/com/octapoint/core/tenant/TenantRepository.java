@@ -17,6 +17,12 @@ public interface TenantRepository extends JpaRepository<Tenant, String> {
 
     Optional<Tenant> findByEmail(String email);
 
+    Optional<Tenant> findBySlug(String slug);
+
+    boolean existsBySlug(String slug);
+
+    boolean existsBySlugAndIdNot(String slug, String id);
+
     List<Tenant> findAllByOrderByCreatedAtDesc();
 
     long countByStatus(String status);
