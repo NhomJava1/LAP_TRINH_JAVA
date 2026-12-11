@@ -39,6 +39,7 @@ const navItems = [
   { href: '/merchant/campaigns', label: 'Chiến dịch khuyến mãi', icon: BadgePercent, ownerOnly: true, group: 'daily' as NavGroup },
   { href: '/merchant/analytics', label: 'Phân tích & cảnh báo', icon: ChartNoAxesCombined, ownerOnly: false, group: 'daily' as NavGroup },
   { href: '/merchant/rule-config', label: 'Quy tắc & hạng', icon: SlidersHorizontal, ownerOnly: true, group: 'store' as NavGroup },
+  { href: '/merchant/rewards', label: 'Kho quà & QR Quầy', icon: BadgePercent, ownerOnly: false, group: 'store' as NavGroup },
   { href: '/merchant/billing', label: 'Gói & thanh toán', icon: Wallet, ownerOnly: true, group: 'store' as NavGroup },
   { href: '/merchant/settings', label: 'Cài đặt & nhân viên', icon: Settings2, ownerOnly: true, group: 'store' as NavGroup },
   { href: '/merchant/api-keys', label: 'API Key & tích hợp', icon: KeyRound, ownerOnly: true, group: 'dev' as NavGroup },

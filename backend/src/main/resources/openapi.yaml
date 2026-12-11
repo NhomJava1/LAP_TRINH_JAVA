@@ -18,6 +18,8 @@ tags:
     description: API quản trị hệ thống, đối soát và neo sổ cái (JWT Admin)
   - name: Legacy v1
     description: Endpoint tương thích phiên bản v1
+  - name: Customer Portal
+    description: API Public Storefront, OTP và Ví khách hàng (Customer PWA)
 
 paths:
   # ==================== 1. AUTH ====================
@@ -569,6 +571,82 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+
+  /api/merchant/v1/customer-qr/verify:
+    post:
+      tags: [Merchant HMAC API]
+      summary: Xác minh mã QR thành viên động (OPQR1) qua HMAC API (scope READ)
+      operationId: verifyMerchantCustomerQrViaHmac
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Kết quả xác minh QR khách hàng
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '403':
+          description: Thiếu scope READ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/merchant/v1/vouchers/redeem:
+    post:
+      tags: [Merchant HMAC API]
+      summary: Đổi / gạch nợ mã voucher đơn lần (OP-XXXX-XXXX) qua HMAC API (scope REDEEM)
+      operationId: redeemMerchantVoucherViaHmac
+      security:
+        - HmacKeyHeader: []
+          HmacTimestampHeader: []
+          HmacNonceHeader: []
+          HmacSignatureHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Voucher đã được đổi thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '403':
+          description: Thiếu scope REDEEM
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Không tìm thấy voucher
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Voucher đã được sử dụng hoặc hết hạn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   # ==================== 3. MERCHANT PORTAL ====================
   /api/portal/dashboard:
@@ -1676,6 +1754,175 @@ paths:
                 type: object
                 additionalProperties: true
 
+  /api/portal/customer-qr/verify:
+    post:
+      tags: [Merchant Portal]
+      summary: Xác minh mã QR thành viên động (OPQR1) tại quầy
+      operationId: verifyPortalCustomerQr
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Thông tin khách hàng và số dư
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/rewards:
+    get:
+      tags: [Merchant Portal]
+      summary: Danh sách phần thưởng của Tenant
+      operationId: listPortalRewards
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách phần thưởng
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      tags: [Merchant Portal]
+      summary: Tạo phần thưởng mới trong danh mục
+      operationId: createPortalReward
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '201':
+          description: Tạo phần thưởng thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/rewards/{id}:
+    put:
+      tags: [Merchant Portal]
+      summary: Cập nhật thông tin hoặc tồn kho phần thưởng
+      operationId: updatePortalReward
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Cập nhật phần thưởng thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/portal/vouchers/redeem:
+    post:
+      tags: [Merchant Portal]
+      summary: Đổi / xác nhận sử dụng mã voucher (OP-XXXX-XXXX) tại quầy
+      operationId: redeemPortalVoucher
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Đổi voucher thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          description: Không tìm thấy voucher
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Voucher đã được dùng hoặc hết hạn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/portal/branding:
+    get:
+      tags: [Merchant Portal]
+      summary: Xem cấu hình branding và slug storefront của Tenant
+      operationId: getPortalBranding
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thông tin branding của Tenant
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    put:
+      tags: [Merchant Portal]
+      summary: Cập nhật slug, màu thương hiệu và logo storefront
+      operationId: updatePortalBranding
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Đã cập nhật branding
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '409':
+          description: Slug đã tồn tại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   # ==================== 4. ADMIN API ====================
   /api/admin/dashboard:
     get:
@@ -2393,6 +2640,241 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  # ==================== 6. CUSTOMER PORTAL & STOREFRONT ====================
+  /api/public/c/{slug}:
+    get:
+      tags: [Customer Portal]
+      summary: Lấy thông tin branding, quy tắc tích điểm và danh sách quà đang mở của Storefront
+      operationId: getPublicStorefront
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Thông tin Storefront công khai
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          description: Không tìm thấy Storefront hoặc Tenant chưa được duyệt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/public/c/{slug}/auth/request-otp:
+    post:
+      tags: [Customer Portal]
+      summary: Gửi mã OTP đăng nhập Customer PWA theo số điện thoại
+      operationId: requestCustomerOtp
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Đã tạo OTP challenge
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/public/c/{slug}/auth/verify-otp:
+    post:
+      tags: [Customer Portal]
+      summary: Xác thực OTP và cấp Customer JWT
+      operationId: verifyCustomerOtp
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Customer JWT và thông tin tài khoản
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/customer/auth/logout:
+    post:
+      tags: [Customer Portal]
+      summary: Đăng xuất và thu hồi Customer JWT hiện tại
+      operationId: logoutCustomer
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Đăng xuất thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/customer/qr-token:
+    post:
+      tags: [Customer Portal]
+      summary: Tạo mã QR thành viên động (OPQR1) có thời hạn ngắn
+      operationId: createCustomerQrToken
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Chuỗi OPQR1 và thời gian hết hạn
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/customer/wallet:
+    get:
+      tags: [Customer Portal]
+      summary: Xem số dư tổng hợp, tiến độ hạng thành viên và thông tin branding
+      operationId: getCustomerWallet
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thông tin ví khách hàng
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/customer/transactions:
+    get:
+      tags: [Customer Portal]
+      summary: Lịch sử giao dịch điểm của khách hàng (gồm các bí danh số điện thoại)
+      operationId: listCustomerTransactions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: Danh sách giao dịch điểm
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/customer/rewards:
+    get:
+      tags: [Customer Portal]
+      summary: Danh sách phần thưởng đang mở để đổi điểm
+      operationId: listCustomerRewards
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách phần thưởng khả dụng
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/customer/rewards/{rewardId}/redeem:
+    post:
+      tags: [Customer Portal]
+      summary: Đổi điểm lấy voucher phần thưởng (idempotent & atomic stock)
+      operationId: redeemCustomerReward
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: rewardId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Đổi quà thành công và phát hành voucher
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '409':
+          description: Quà ngừng hoạt động hoặc hết tồn kho
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Số dư điểm không đủ (INSUFFICIENT_BALANCE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/customer/vouchers:
+    get:
+      tags: [Customer Portal]
+      summary: Danh sách voucher của khách hàng
+      operationId: listCustomerVouchers
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Danh sách voucher của khách hàng
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
 
 components:
   securitySchemes:

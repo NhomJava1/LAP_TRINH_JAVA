@@ -61,7 +61,7 @@ class GovernanceModuleAndRbacTest {
         mockMvc.perform(get("/api/portal/modules")
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(8));
+                .andExpect(jsonPath("$.length()").value(9));
 
         mockMvc.perform(post("/api/portal/modules/ONCHAIN_POLICY/request")
                         .header("Authorization", "Bearer " + ownerToken))
