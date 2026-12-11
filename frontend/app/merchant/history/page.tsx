@@ -221,7 +221,7 @@ function MerchantHistoryView({ token }: { token: string | null }) {
             Theo dõi sổ cái PostgreSQL bất biến và liên kết kiểm chứng Sui Testnet Explorer.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <span
             className={`px-2.5 py-1 rounded-full text-xs font-medium ${
               sseConnected
@@ -232,6 +232,7 @@ function MerchantHistoryView({ token }: { token: string | null }) {
             {sseConnected ? '● Live SSE Connected' : '○ SSE Offline'}
           </span>
           <button
+            type="button"
             onClick={() => loadData(appliedFilter)}
             className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium hover:bg-slate-50"
           >
@@ -256,48 +257,50 @@ function MerchantHistoryView({ token }: { token: string | null }) {
         <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 font-semibold text-sm text-slate-700">
           Số dư theo Khách hàng
         </div>
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 text-slate-500">
-            <tr>
-              <th className="p-4 font-semibold">Customer ID</th>
-              <th className="p-4 font-semibold">Số dư khả dụng</th>
-              <th className="p-4 font-semibold">Chain Seq</th>
-            </tr>
-          </thead>
-          <tbody>
-            {customers.length === 0 ? (
+        <div className="portal-table-scroll">
+          <table className="w-full min-w-0 text-left text-sm">
+            <thead className="border-b border-slate-200 text-slate-500">
               <tr>
-                <td colSpan={3} className="p-4 text-center text-slate-400">
-                  Chưa có khách hàng phát sinh giao dịch.
-                </td>
+                <th className="p-3 sm:p-4 font-semibold">Customer ID</th>
+                <th className="p-3 sm:p-4 font-semibold">Số dư khả dụng</th>
+                <th className="p-3 sm:p-4 font-semibold">Chain Seq</th>
               </tr>
-            ) : (
-              customers.map((c) => (
-                <tr key={c.customerId} className="border-b border-slate-100">
-                  <td className="p-4 font-mono font-medium text-blue-700">{c.customerId}</td>
-                  <td className="p-4 font-bold text-slate-900">{formatPoints(c.balance)}</td>
-                  <td className="p-4 font-mono text-slate-600">{c.chainSeq}</td>
+            </thead>
+            <tbody>
+              {customers.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="p-4 text-center text-slate-400">
+                    Chưa có khách hàng phát sinh giao dịch.
+                  </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                customers.map((c) => (
+                  <tr key={c.customerId} className="border-b border-slate-100">
+                    <td className="p-3 sm:p-4 font-mono font-medium text-blue-700 break-all min-w-0">{c.customerId}</td>
+                    <td className="p-3 sm:p-4 font-bold text-slate-900 whitespace-nowrap">{formatPoints(c.balance)}</td>
+                    <td className="p-3 sm:p-4 font-mono text-slate-600 whitespace-nowrap">{c.chainSeq}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Filter */}
       <form onSubmit={handleFilterSubmit} className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
           <input
             type="text"
             value={customerFilter}
             onChange={(e) => setCustomerFilter(e.target.value)}
             placeholder="Lọc theo Customer ID (ví dụ: C1)..."
-            className="w-64 px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm"
+            className="w-full sm:w-64 min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm"
           />
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm"
+            className="w-full sm:w-auto min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm"
           >
             <option value="">Tất cả loại GD</option>
             <option value="ISSUE">ISSUE</option>
@@ -329,7 +332,7 @@ function MerchantHistoryView({ token }: { token: string | null }) {
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void exportTransactions('csv')}
@@ -348,109 +351,212 @@ function MerchantHistoryView({ token }: { token: string | null }) {
       </form>
 
       {/* Transactions */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-sm">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-            <tr>
-              <th className="p-4 font-semibold">Khách hàng</th>
-              <th className="p-4 font-semibold">Loại</th>
-              <th className="p-4 font-semibold">Điểm</th>
-              <th className="p-4 font-semibold">Hạng</th>
-              <th className="p-4 font-semibold">Order ID</th>
-              <th className="p-4 font-semibold">Seq</th>
-              <th className="p-4 font-semibold">Mode</th>
-              <th className="p-4 font-semibold">Settlement</th>
-              <th className="p-4 font-semibold">Hết hạn</th>
-              <th className="p-4 font-semibold">Sui Tx Digest</th>
-              <th className="p-4 font-semibold">Thời gian</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={11} className="p-6 text-center text-slate-500">
-                  Đang tải lịch sử...
-                </td>
-              </tr>
-            ) : transactions.length === 0 ? (
-              <tr>
-                <td colSpan={11} className="p-6 text-center text-slate-500">
-                  Chưa có giao dịch nào.
-                </td>
-              </tr>
-            ) : (
-              transactions.map((tx) => {
-                const typeClass = tx.type === 'ISSUE'
-                  ? 'bg-emerald-100 text-emerald-700'
-                  : tx.type === 'EXPIRE'
-                    ? 'bg-amber-100 text-amber-800'
-                    : tx.type === 'REDEEM'
-                      ? 'bg-purple-100 text-purple-700'
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+        {/* Mobile card view */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {loading ? (
+            <div className="p-6 text-center text-sm text-slate-500">Đang tải lịch sử...</div>
+          ) : transactions.length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-500">Chưa có giao dịch nào.</div>
+          ) : (
+            transactions.map((tx) => {
+              const typeClass = tx.type === 'ISSUE'
+                ? 'bg-emerald-100 text-emerald-700'
+                : tx.type === 'EXPIRE'
+                  ? 'bg-amber-100 text-amber-800'
+                  : tx.type === 'REDEEM'
+                    ? 'bg-purple-100 text-purple-700'
+                    : 'bg-slate-100 text-slate-700';
+              const statusKind = classifySettlementStatus(tx.settlementStatus);
+              const statusClass = statusKind === 'success'
+                ? 'bg-emerald-100 text-emerald-700'
+                : statusKind === 'pending'
+                  ? 'bg-amber-100 text-amber-800'
+                  : statusKind === 'warning'
+                    ? 'bg-orange-100 text-orange-800'
+                    : statusKind === 'danger'
+                      ? 'bg-red-100 text-red-700'
                       : 'bg-slate-100 text-slate-700';
-                const statusKind = classifySettlementStatus(tx.settlementStatus);
-                const statusClass = statusKind === 'success'
-                  ? 'bg-emerald-100 text-emerald-700'
-                  : statusKind === 'pending'
-                    ? 'bg-amber-100 text-amber-800'
-                    : statusKind === 'warning'
-                      ? 'bg-orange-100 text-orange-800'
-                      : statusKind === 'danger'
-                        ? 'bg-red-100 text-red-700'
-                        : 'bg-slate-100 text-slate-700';
-                const digestUrl = explorerTxUrl(tx.txDigest);
-                return (
-                  <tr key={tx.transactionId} className="border-b border-slate-100 hover:bg-slate-50">
-                    <td className="p-4 font-mono font-medium text-slate-900">{tx.customerId}</td>
-                    <td className="p-4">
-                      <span className={`px-2 py-0.5 rounded text-xs font-semibold ${typeClass}`}>
+              const digestUrl = explorerTxUrl(tx.txDigest);
+              return (
+                <article key={tx.transactionId} className="p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono font-semibold text-slate-900 break-all">{tx.customerId}</div>
+                      <div className="text-slate-500 mt-0.5">{formatUtcTimestamp(tx.createdAt)}</div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <span className={`px-2 py-0.5 rounded font-semibold ${typeClass}`}>
                         {transactionTypeLabel(tx.type)}
                       </span>
-                    </td>
-                    <td className="p-4 font-semibold">{creditAmount(tx.type, tx.points)}</td>
-                    <td className="p-4 text-xs text-slate-600">{tx.appliedTier ?? '-'}</td>
-                    <td className="p-4 font-mono text-xs text-slate-600">{tx.orderId || '-'}</td>
-                    <td className="p-4 font-mono text-xs text-slate-600">{tx.chainSeq ?? '-'}</td>
-                    <td className="p-4">
-                      <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
-                        {tx.settlementMode}
+                      <span className="font-bold text-slate-900">{creditAmount(tx.type, tx.points)}</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      title={tx.lastError ?? undefined}
+                      className={`px-2 py-0.5 rounded font-semibold ${statusClass}`}
+                    >
+                      {settlementLabel(tx.settlementStatus)}
+                    </span>
+                    <span className="px-2 py-0.5 rounded font-medium bg-slate-100 text-slate-700">
+                      {tx.settlementMode}
+                    </span>
+                    {tx.appliedTier && (
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                        Hạng: {tx.appliedTier}
                       </span>
-                    </td>
-                    <td className="p-4">
-                      <span
-                        title={tx.lastError ?? undefined}
-                        className={`px-2 py-0.5 rounded text-xs font-semibold ${statusClass}`}
-                      >
-                        {settlementLabel(tx.settlementStatus)}
-                      </span>
-                      {tx.lastError && <span className="ml-2 text-[10px] text-red-700 font-medium">⚠ {tx.lastError.slice(0, 50)}</span>}
-                    </td>
-                    <td className="p-4 text-xs text-slate-500">
-                      {tx.type === 'EXPIRE' ? formatUtcTimestamp(tx.expiresAt) : '-'}
-                    </td>
-                    <td className="p-4 font-mono text-xs">
-                      {digestUrl ? (
-                        <a
-                          href={digestUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-blue-600 hover:underline"
+                    )}
+                  </div>
+                  {tx.lastError && (
+                    <div className="text-[11px] text-red-700 font-medium break-words">
+                      ⚠ {tx.lastError}
+                    </div>
+                  )}
+                  <dl className="grid grid-cols-2 gap-2">
+                    <div className="min-w-0">
+                      <dt className="text-slate-500">Order ID</dt>
+                      <dd className="font-mono text-slate-700 break-all mt-0.5">{tx.orderId || '-'}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-slate-500">Chain Seq</dt>
+                      <dd className="font-mono text-slate-700 mt-0.5">{tx.chainSeq ?? '-'}</dd>
+                    </div>
+                    {tx.type === 'EXPIRE' && (
+                      <div className="col-span-2 min-w-0">
+                        <dt className="text-slate-500">Hết hạn</dt>
+                        <dd className="text-slate-700 mt-0.5">{formatUtcTimestamp(tx.expiresAt)}</dd>
+                      </div>
+                    )}
+                    <div className="col-span-2 min-w-0">
+                      <dt className="text-slate-500">Sui Tx Digest</dt>
+                      <dd className="font-mono mt-0.5 break-all">
+                        {digestUrl ? (
+                          <a
+                            href={digestUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-600 hover:underline"
+                          >
+                            {tx.txDigest}
+                          </a>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                </article>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop & Tablet table view */}
+        <div className="hidden md:block portal-table-scroll">
+          <table className="w-full min-w-[960px] text-left text-sm">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="p-4 font-semibold">Khách hàng</th>
+                <th className="p-4 font-semibold">Loại</th>
+                <th className="p-4 font-semibold">Điểm</th>
+                <th className="p-4 font-semibold">Hạng</th>
+                <th className="p-4 font-semibold">Order ID</th>
+                <th className="p-4 font-semibold">Seq</th>
+                <th className="p-4 font-semibold">Mode</th>
+                <th className="p-4 font-semibold">Settlement</th>
+                <th className="p-4 font-semibold">Hết hạn</th>
+                <th className="p-4 font-semibold">Sui Tx Digest</th>
+                <th className="p-4 font-semibold">Thời gian</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={11} className="p-6 text-center text-slate-500">
+                    Đang tải lịch sử...
+                  </td>
+                </tr>
+              ) : transactions.length === 0 ? (
+                <tr>
+                  <td colSpan={11} className="p-6 text-center text-slate-500">
+                    Chưa có giao dịch nào.
+                  </td>
+                </tr>
+              ) : (
+                transactions.map((tx) => {
+                  const typeClass = tx.type === 'ISSUE'
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : tx.type === 'EXPIRE'
+                      ? 'bg-amber-100 text-amber-800'
+                      : tx.type === 'REDEEM'
+                        ? 'bg-purple-100 text-purple-700'
+                        : 'bg-slate-100 text-slate-700';
+                  const statusKind = classifySettlementStatus(tx.settlementStatus);
+                  const statusClass = statusKind === 'success'
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : statusKind === 'pending'
+                      ? 'bg-amber-100 text-amber-800'
+                      : statusKind === 'warning'
+                        ? 'bg-orange-100 text-orange-800'
+                        : statusKind === 'danger'
+                          ? 'bg-red-100 text-red-700'
+                          : 'bg-slate-100 text-slate-700';
+                  const digestUrl = explorerTxUrl(tx.txDigest);
+                  return (
+                    <tr key={tx.transactionId} className="border-b border-slate-100 hover:bg-slate-50">
+                      <td className="p-4 font-mono font-medium text-slate-900 break-all">{tx.customerId}</td>
+                      <td className="p-4">
+                        <span className={`px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${typeClass}`}>
+                          {transactionTypeLabel(tx.type)}
+                        </span>
+                      </td>
+                      <td className="p-4 font-semibold whitespace-nowrap">{creditAmount(tx.type, tx.points)}</td>
+                      <td className="p-4 text-xs text-slate-600">{tx.appliedTier ?? '-'}</td>
+                      <td className="p-4 font-mono text-xs text-slate-600 break-all">{tx.orderId || '-'}</td>
+                      <td className="p-4 font-mono text-xs text-slate-600">{tx.chainSeq ?? '-'}</td>
+                      <td className="p-4">
+                        <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 whitespace-nowrap">
+                          {tx.settlementMode}
+                        </span>
+                      </td>
+                      <td className="p-4">
+                        <span
+                          title={tx.lastError ?? undefined}
+                          className={`px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${statusClass}`}
                         >
-                          {tx.txDigest!.slice(0, 14)}...
-                        </a>
-                      ) : (
-                        <span className="text-slate-400">-</span>
-                      )}
-                    </td>
-                    <td className="p-4 text-xs text-slate-500">{formatUtcTimestamp(tx.createdAt)}</td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                          {settlementLabel(tx.settlementStatus)}
+                        </span>
+                        {tx.lastError && <span className="ml-2 text-[10px] text-red-700 font-medium">⚠ {tx.lastError.slice(0, 50)}</span>}
+                      </td>
+                      <td className="p-4 text-xs text-slate-500">
+                        {tx.type === 'EXPIRE' ? formatUtcTimestamp(tx.expiresAt) : '-'}
+                      </td>
+                      <td className="p-4 font-mono text-xs whitespace-nowrap">
+                        {digestUrl ? (
+                          <a
+                            href={digestUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-600 hover:underline"
+                          >
+                            {tx.txDigest!.slice(0, 14)}...
+                          </a>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
+                      <td className="p-4 text-xs text-slate-500">{formatUtcTimestamp(tx.createdAt)}</td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <div className="flex items-center justify-between text-xs text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
         <div>
           Trang <strong>{page + 1}</strong> / {totalPages} · Tổng {totalElements} giao dịch
         </div>

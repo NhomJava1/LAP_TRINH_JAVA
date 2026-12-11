@@ -33,8 +33,10 @@ interface IdentityLinkItem {
   id: string;
   provider: string;
   email: string | null;
-  suiAddress: string | null;
-  lastLoginAt: string | null;
+  suiZkLoginAddress?: string | null;
+  suiAddress?: string | null;
+  linkedAt?: string | null;
+  lastLoginAt?: string | null;
 }
 
 export default function MerchantSettingsPage() {
@@ -214,7 +216,7 @@ export default function MerchantSettingsPage() {
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
             />
           </div>
-          <div className="md:col-span-3 flex gap-2 justify-end">
+          <div className="md:col-span-3 flex flex-wrap gap-2 justify-end">
             <button
               type="button"
               disabled={busy || !webhookUrl}
@@ -235,32 +237,52 @@ export default function MerchantSettingsPage() {
 
         {panelErrors.deliveries && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{panelErrors.deliveries}</p>}
         {deliveries.length > 0 && (
-          <div className="overflow-x-auto pt-2">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-y border-slate-200 text-slate-600">
-                <tr>
-                  <th className="p-2.5">Event ID</th>
-                  <th className="p-2.5">URL</th>
-                  <th className="p-2.5">Trạng thái</th>
-                  <th className="p-2.5">HTTP / Attempts</th>
-                  <th className="p-2.5">Thời gian</th>
-                </tr>
-              </thead>
-              <tbody>
-                {deliveries.slice(0, 8).map((d) => (
-                  <tr key={d.id} className="border-b border-slate-100">
-                    <td className="p-2.5 font-mono">{d.eventId}</td>
-                    <td className="p-2.5 truncate max-w-[200px]">{d.targetUrl}</td>
-                    <td className="p-2.5 font-semibold">{d.status}</td>
-                    <td className="p-2.5">{d.lastHttpStatus ?? d.lastError ?? '-'} ({d.attemptCount})</td>
-                    <td className="p-2.5 text-slate-500">
-                      {d.createdAt ? new Date(d.createdAt).toLocaleString('vi-VN') : '-'}
-                    </td>
+          <>
+            {/* Mobile card view */}
+            <div className="md:hidden space-y-2.5 pt-2 text-xs">
+              {deliveries.slice(0, 8).map((d) => (
+                <article key={d.id} className="border border-slate-200 rounded-lg p-3 space-y-1.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <span className="font-mono font-semibold text-slate-900 break-all min-w-0">{d.eventId}</span>
+                    <span className="shrink-0 font-semibold text-slate-700">{d.status}</span>
+                  </div>
+                  <div className="text-slate-600 break-all">{d.targetUrl}</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-slate-500">
+                    <span>HTTP / Attempts: {d.lastHttpStatus ?? d.lastError ?? '-'} ({d.attemptCount})</span>
+                    <span>{d.createdAt ? new Date(d.createdAt).toLocaleString('vi-VN') : '-'}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            {/* Desktop & Tablet table view */}
+            <div className="hidden md:block portal-table-scroll pt-2">
+              <table className="w-full min-w-[640px] text-left text-xs">
+                <thead className="bg-slate-50 border-y border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="p-2.5">Event ID</th>
+                    <th className="p-2.5">URL</th>
+                    <th className="p-2.5">Trạng thái</th>
+                    <th className="p-2.5">HTTP / Attempts</th>
+                    <th className="p-2.5">Thời gian</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {deliveries.slice(0, 8).map((d) => (
+                    <tr key={d.id} className="border-b border-slate-100">
+                      <td className="p-2.5 font-mono break-all">{d.eventId}</td>
+                      <td className="p-2.5 truncate max-w-[200px]">{d.targetUrl}</td>
+                      <td className="p-2.5 font-semibold">{d.status}</td>
+                      <td className="p-2.5">{d.lastHttpStatus ?? d.lastError ?? '-'} ({d.attemptCount})</td>
+                      <td className="p-2.5 text-slate-500">
+                        {d.createdAt ? new Date(d.createdAt).toLocaleString('vi-VN') : '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
@@ -310,27 +332,24 @@ export default function MerchantSettingsPage() {
           </button>
         </form>
 
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-50 border-y border-slate-200 text-slate-600">
-            <tr>
-              <th className="p-3 font-semibold">Tên</th>
-              <th className="p-3 font-semibold">Email</th>
-              <th className="p-3 font-semibold">Vai trò</th>
-              <th className="p-3 font-semibold text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {staff.map((u) => (
-              <tr key={u.id} className="border-b border-slate-100">
-                <td className="p-3 font-medium text-slate-900">{u.name}</td>
-                <td className="p-3 font-mono text-xs">{u.email}</td>
-                <td className="p-3">
-                  <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
+        {/* Mobile card view */}
+        <div className="md:hidden divide-y divide-slate-100 border border-slate-200 rounded-lg">
+          {staff.length === 0 ? (
+            <div className="p-4 text-center text-xs text-slate-500">Chưa có tài khoản nhân viên nào.</div>
+          ) : (
+            staff.map((u) => (
+              <article key={u.id} className="p-3.5 space-y-2 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 break-words">{u.name}</div>
+                    <div className="font-mono text-slate-600 break-all mt-0.5">{u.email}</div>
+                  </div>
+                  <span className="shrink-0 px-2 py-0.5 rounded font-semibold bg-slate-100 text-slate-700">
                     {u.role}
                   </span>
-                </td>
-                <td className="p-3 text-right">
-                  {u.role === 'STAFF' && (
+                </div>
+                {u.role === 'STAFF' && (
+                  <div className="pt-1">
                     <button
                       type="button"
                       disabled={busy}
@@ -347,16 +366,67 @@ export default function MerchantSettingsPage() {
                           setBusy(false);
                         }
                       }}
-                      className="px-2.5 py-1 rounded border border-red-300 text-red-700 text-xs hover:bg-red-50 disabled:opacity-50"
+                      className="px-3 py-1.5 rounded border border-red-300 text-red-700 font-medium hover:bg-red-50 disabled:opacity-50"
                     >
                       Thu hồi
                     </button>
-                  )}
-                </td>
+                  </div>
+                )}
+              </article>
+            ))
+          )}
+        </div>
+
+        {/* Desktop & Tablet table view */}
+        <div className="hidden md:block portal-table-scroll">
+          <table className="w-full min-w-[540px] text-left text-sm">
+            <thead className="bg-slate-50 border-y border-slate-200 text-slate-600">
+              <tr>
+                <th className="p-3 font-semibold">Tên</th>
+                <th className="p-3 font-semibold">Email</th>
+                <th className="p-3 font-semibold">Vai trò</th>
+                <th className="p-3 font-semibold text-right">Thao tác</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {staff.map((u) => (
+                <tr key={u.id} className="border-b border-slate-100">
+                  <td className="p-3 font-medium text-slate-900">{u.name}</td>
+                  <td className="p-3 font-mono text-xs break-all">{u.email}</td>
+                  <td className="p-3">
+                    <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
+                      {u.role}
+                    </span>
+                  </td>
+                  <td className="p-3 text-right whitespace-nowrap">
+                    {u.role === 'STAFF' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          setError(null);
+                          try {
+                            await apiFetch(`/api/portal/staff/${encodeURIComponent(u.id)}`, { method: 'DELETE' });
+                            setMessage(`Đã vô hiệu hóa tài khoản ${u.email}.`);
+                            await refreshAll();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Xóa STAFF thất bại.');
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded border border-red-300 text-red-700 text-xs hover:bg-red-50 disabled:opacity-50"
+                      >
+                        Thu hồi
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {/* Linked OIDC / zkLogin Identities */}
@@ -367,14 +437,19 @@ export default function MerchantSettingsPage() {
         ) : (
           <div className="space-y-2 text-xs">
             {identities.map((id) => (
-              <div key={id.id} className="flex items-center justify-between border border-slate-200 rounded p-3">
-                <div>
-                  <div className="font-semibold text-slate-900">
+              <div key={id.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-slate-200 rounded p-3 min-w-0">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="font-semibold text-slate-900 break-words">
                     {id.provider} · {id.email ?? '-'}
                   </div>
-                  <div className="font-mono text-slate-500">
-                    Sui Address: {id.suiAddress ?? 'Chưa derive qua Enoki'}
+                  <div className="font-mono text-slate-500 break-all">
+                    Sui Address: {id.suiZkLoginAddress ?? id.suiAddress ?? 'Chưa derive qua Enoki'}
                   </div>
+                  {(id.linkedAt ?? id.lastLoginAt) && (
+                    <div className="text-slate-400">
+                      Liên kết: {new Date(id.linkedAt ?? id.lastLoginAt ?? '').toLocaleString('vi-VN')}
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -392,7 +467,7 @@ export default function MerchantSettingsPage() {
                       setBusy(false);
                     }
                   }}
-                  className="px-2.5 py-1 rounded border border-slate-300 text-slate-700 hover:bg-slate-50"
+                  className="shrink-0 self-start sm:self-center px-3 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-50"
                 >
                   Hủy liên kết
                 </button>

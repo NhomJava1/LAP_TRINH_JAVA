@@ -22,6 +22,9 @@ public class StripeWebhookEventReceipt {
     @Column(name = "processing_status", nullable = false, length = 32)
     private String processingStatus;
 
+    @Column(name = "payload_sha256", length = 64)
+    private String payloadSha256;
+
     @Column(name = "received_at", nullable = false)
     private Instant receivedAt;
 
@@ -41,6 +44,8 @@ public class StripeWebhookEventReceipt {
     public void setEventType(String eventType) { this.eventType = eventType; }
     public String getProcessingStatus() { return processingStatus; }
     public void setProcessingStatus(String processingStatus) { this.processingStatus = processingStatus; }
+    public String getPayloadSha256() { return payloadSha256; }
+    public void setPayloadSha256(String payloadSha256) { this.payloadSha256 = payloadSha256; }
     public Instant getReceivedAt() { return receivedAt; }
     public Instant getProcessedAt() { return processedAt; }
 }

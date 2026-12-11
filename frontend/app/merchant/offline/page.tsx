@@ -195,37 +195,37 @@ export default function MerchantOfflinePosPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form onSubmit={handleIssueSnapshot} className="min-w-0 bg-white border border-slate-200 rounded-md p-5 space-y-3">
             <h2 className="text-base font-semibold text-slate-900">Cấp Signed Balance Snapshot cho POS</h2>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-600 mb-1">Customer ID</label>
                 <input
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value)}
                   required
                   placeholder="C_ARCADE_01"
-                  className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+                  className="w-full min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-600 mb-1">Device ID</label>
                 <input
                   value={deviceId}
                   onChange={(e) => setDeviceId(e.target.value)}
                   required
-                  className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+                  className="w-full min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-600 mb-1">Hạn mức chi offline (điểm)</label>
                 <input
                   type="number"
                   min={0}
                   value={offlineSpendCap}
                   onChange={(e) => setOfflineSpendCap(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+                  className="w-full min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-600 mb-1">TTL (giây)</label>
                 <input
                   type="number"
@@ -233,7 +233,7 @@ export default function MerchantOfflinePosPage() {
                   max={86400}
                   value={ttlSeconds}
                   onChange={(e) => setTtlSeconds(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+                  className="w-full min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded text-sm"
                 />
               </div>
             </div>
@@ -248,33 +248,33 @@ export default function MerchantOfflinePosPage() {
 
           <form onSubmit={handleSyncSingleOp} className="min-w-0 bg-white border border-slate-200 rounded-md p-5 space-y-3">
             <h2 className="text-base font-semibold text-slate-900">Đồng bộ Giao dịch Offline (Demo / Kiểm thử)</h2>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-600 mb-1">Snapshot ID</label>
                 <input
                   value={syncSnapshotId}
                   onChange={(e) => setSyncSnapshotId(e.target.value)}
                   required
                   placeholder="snap_..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded text-sm font-mono"
+                  className="w-full min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded text-sm font-mono"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-600 mb-1">Device ID</label>
                 <input
                   value={syncDeviceId}
                   onChange={(e) => setSyncDeviceId(e.target.value)}
                   required
-                  className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+                  className="w-full min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded text-sm"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Loại & Khách hàng</label>
-                <div className="flex gap-2">
+              <div className="min-w-0">
+                <label className="block text-xs font-medium text-slate-600 mb-1">Loại &amp; Khách hàng</label>
+                <div className="flex flex-col sm:flex-row gap-2">
                   <select
                     value={syncOpType}
                     onChange={(e) => setSyncOpType(e.target.value as 'ISSUE' | 'REDEEM')}
-                    className="px-2 py-2 border border-slate-300 rounded text-sm"
+                    className="w-full sm:w-auto min-w-0 max-w-full px-2 py-2 border border-slate-300 rounded text-sm"
                   >
                     <option value="REDEEM">REDEEM</option>
                     <option value="ISSUE">ISSUE</option>
@@ -284,11 +284,11 @@ export default function MerchantOfflinePosPage() {
                     onChange={(e) => setSyncCustomerId(e.target.value)}
                     required
                     placeholder="Customer ID"
-                    className="w-full px-2 py-2 border border-slate-300 rounded text-sm"
+                    className="w-full min-w-0 max-w-full sm:flex-1 px-2 py-2 border border-slate-300 rounded text-sm"
                   />
                 </div>
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-600 mb-1">
                   {syncOpType === 'REDEEM' ? 'Số điểm trừ' : 'Giá trị hóa đơn (VND)'}
                 </label>
@@ -298,16 +298,16 @@ export default function MerchantOfflinePosPage() {
                   value={syncAmountOrPoints}
                   onChange={(e) => setSyncAmountOrPoints(e.target.value)}
                   required
-                  className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+                  className="w-full min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded text-sm"
                 />
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-slate-600 mb-1">Mã đơn hàng POS</label>
               <input
                 value={syncOrderId}
                 onChange={(e) => setSyncOrderId(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+                className="w-full min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded text-sm"
               />
             </div>
             <button

@@ -31,6 +31,12 @@ public class AppUser {
     @Column(nullable = false, length = 30)
     private String role;
 
+    @Column(nullable = false)
+    private boolean enabled = true;
+
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 1;
+
     @Column(name = "created_at")
     private Instant createdAt;
 
@@ -87,6 +93,22 @@ public class AppUser {
 
     public void setRole(String role) {
         this.role = role;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void setTokenVersion(int tokenVersion) {
+        this.tokenVersion = tokenVersion;
     }
 
     public Instant getCreatedAt() {

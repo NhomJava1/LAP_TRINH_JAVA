@@ -271,6 +271,12 @@ public class OidcZkLoginService {
     }
 
     private Map<String, Object> buildAuthResponse(AppUser user, UserIdentityLink link) {
+        if (!user.isEnabled()) {
+            auditService.log(user.getTenantId(), user.getEmail(), user.getRole(), "OIDC_ZKLOGIN_AUTH",
+                    "USER_IDENTITY", link.getId(), "REJECTED", "Account is disabled", null);
+            throw new ApiException(HttpStatus.UNAUTHORIZED.value(), "AUTH_ACCOUNT_DISABLED",
+                    "Account is disabled");
+        }
         String token = jwtService.generateToken(user);
         String tenantName = null;
         String tenantStatus = null;

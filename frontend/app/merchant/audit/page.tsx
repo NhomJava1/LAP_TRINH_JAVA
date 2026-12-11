@@ -162,28 +162,28 @@ export default function MerchantAuditEvidencePage() {
         <form onSubmit={handleCreate} className="bg-white border border-slate-200 rounded-md p-5 space-y-4">
           <h2 className="text-base font-semibold text-slate-900">Tạo Gói Bằng chứng Mới</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-slate-600 mb-1">Từ thời điểm (tùy chọn)</label>
               <input
                 type="datetime-local"
                 value={periodStart}
                 onChange={(e) => setPeriodStart(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+                className="w-full min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded text-sm"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-medium text-slate-600 mb-1">Đến thời điểm (tùy chọn)</label>
               <input
                 type="datetime-local"
                 value={periodEnd}
                 onChange={(e) => setPeriodEnd(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+                className="w-full min-w-0 max-w-full px-3 py-2 border border-slate-300 rounded text-sm"
               />
             </div>
             <button
               type="submit"
               disabled={busy}
-              className="px-4 py-2 rounded bg-teal-700 text-white text-sm font-medium hover:bg-teal-800 disabled:opacity-60"
+              className="w-full md:w-auto px-4 py-2 rounded bg-teal-700 text-white text-sm font-medium hover:bg-teal-800 disabled:opacity-60"
             >
               {busy ? 'Đang đóng gói...' : 'Tạo & Mã hóa Bằng chứng'}
             </button>
@@ -199,14 +199,86 @@ export default function MerchantAuditEvidencePage() {
         </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile card view */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {bundles.map((b) => {
+              const v = verifications[b.id] ?? null;
+              const badge = classifyEvidenceVerification(v, b);
+              return (
+                <article key={b.id} className="p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono font-semibold text-slate-800 break-all">{b.id}</div>
+                      <div className="text-slate-400 mt-0.5">{b.createdAt ? new Date(b.createdAt).toLocaleString('vi-VN') : '-'}</div>
+                    </div>
+                    <span
+                      className={`shrink-0 inline-block px-2 py-0.5 rounded font-medium ${
+                        badge.tone === 'success'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : badge.tone === 'danger'
+                            ? 'bg-red-100 text-red-700'
+                            : badge.tone === 'pending'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {badge.label}
+                    </span>
+                  </div>
+                  <dl className="grid grid-cols-1 gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-slate-500">Số bản ghi</dt>
+                      <dd className="font-semibold text-slate-900">{b.entryCount}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-slate-500">Mã hóa / Walrus</dt>
+                      <dd className="mt-0.5">
+                        <div className="font-medium text-slate-800">{b.encryptionAlgorithm} ({b.encryptionMode})</div>
+                        <div className="text-slate-500 font-mono break-all mt-0.5">
+                          {b.walrusBlobId ? `Walrus: ${b.walrusBlobId}` : 'Walrus: chưa cấu hình (encrypted DB)'}
+                        </div>
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-slate-500">Sui Anchor &amp; SHA-256</dt>
+                      <dd className="font-mono mt-0.5 space-y-0.5">
+                        <div className="break-all text-slate-700">SHA: {b.manifestSha256}</div>
+                        <div className="break-all text-slate-500">Sui: {b.suiTxDigest ?? 'Chưa có txDigest'}</div>
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleVerify(b.id)}
+                      disabled={busy}
+                      className="flex-1 min-w-[110px] min-h-[38px] px-3 py-1.5 rounded border border-teal-600 text-teal-700 font-medium hover:bg-teal-50 disabled:opacity-60"
+                    >
+                      Xác minh
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownload(b.id)}
+                      disabled={busy}
+                      className="flex-1 min-w-[110px] min-h-[38px] px-3 py-1.5 rounded border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 disabled:opacity-60"
+                    >
+                      Giải mã JSON
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Desktop & Tablet table view */}
+          <div className="hidden md:block portal-table-scroll">
             <table className="w-full min-w-[820px] text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500 uppercase">
                   <th className="py-3 px-4">Bundle ID</th>
                   <th className="py-3 px-4">Bản ghi</th>
                   <th className="py-3 px-4">Mã hóa / Walrus</th>
-                  <th className="py-3 px-4">Sui Anchor & SHA-256</th>
+                  <th className="py-3 px-4">Sui Anchor &amp; SHA-256</th>
                   <th className="py-3 px-4">Xác minh mật mã</th>
                   <th className="py-3 px-4 text-right">Thao tác</th>
                 </tr>
@@ -249,23 +321,25 @@ export default function MerchantAuditEvidencePage() {
                           {badge.label}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => handleVerify(b.id)}
-                          disabled={busy}
-                          className="px-2.5 py-1 rounded border border-teal-600 text-teal-700 text-xs font-medium hover:bg-teal-50 disabled:opacity-60"
-                        >
-                          Xác minh
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDownload(b.id)}
-                          disabled={busy}
-                          className="px-2.5 py-1 rounded border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50 disabled:opacity-60"
-                        >
-                          Giải mã JSON
-                        </button>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleVerify(b.id)}
+                            disabled={busy}
+                            className="px-2.5 py-1 rounded border border-teal-600 text-teal-700 text-xs font-medium hover:bg-teal-50 disabled:opacity-60"
+                          >
+                            Xác minh
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownload(b.id)}
+                            disabled={busy}
+                            className="px-2.5 py-1 rounded border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50 disabled:opacity-60"
+                          >
+                            Giải mã JSON
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -290,7 +364,7 @@ export default function MerchantAuditEvidencePage() {
               Đóng
             </button>
           </div>
-          <pre className="bg-slate-900 text-slate-100 p-4 rounded text-xs max-w-full overflow-auto max-h-96 whitespace-pre-wrap break-words">
+          <pre className="bg-slate-900 text-slate-100 p-4 rounded text-xs min-w-0 max-w-full overflow-x-auto max-h-96 whitespace-pre-wrap break-words">
             {JSON.stringify(downloadedManifest.manifest, null, 2)}
           </pre>
         </div>

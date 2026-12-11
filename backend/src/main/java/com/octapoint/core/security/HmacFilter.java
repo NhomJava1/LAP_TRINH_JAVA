@@ -1,5 +1,6 @@
 package com.octapoint.core.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.octapoint.core.apikey.ApiKeyService;
 import com.octapoint.core.audit.AuditService;
 import com.octapoint.core.metrics.OctaPointMetrics;
@@ -12,15 +13,18 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 @Component
 @Order(3)
@@ -34,6 +38,7 @@ public class HmacFilter extends OncePerRequestFilter {
     private final TenantService tenantService;
     private final AuditService auditService;
     private final OctaPointMetrics metrics;
+    private final ObjectMapper objectMapper;
 
     public HmacFilter(
             NonceStore nonceStore,
@@ -41,11 +46,23 @@ public class HmacFilter extends OncePerRequestFilter {
             TenantService tenantService,
             AuditService auditService,
             OctaPointMetrics metrics) {
+        this(nonceStore, apiKeyService, tenantService, auditService, metrics, new ObjectMapper());
+    }
+
+    @Autowired
+    public HmacFilter(
+            NonceStore nonceStore,
+            ApiKeyService apiKeyService,
+            TenantService tenantService,
+            AuditService auditService,
+            OctaPointMetrics metrics,
+            ObjectMapper objectMapper) {
         this.nonceStore = nonceStore;
         this.apiKeyService = apiKeyService;
         this.tenantService = tenantService;
         this.auditService = auditService;
         this.metrics = metrics;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -56,24 +73,20 @@ public class HmacFilter extends OncePerRequestFilter {
             return;
         }
 
-        String rawUri = request.getRequestURI();
-        String contextPath = request.getContextPath();
-        if (contextPath != null && !contextPath.isEmpty() && rawUri.startsWith(contextPath)) {
-            rawUri = rawUri.substring(contextPath.length());
-        }
-
-        String correlationId = ensureCorrelationId(request, response);
-        String lowerUri = rawUri != null ? rawUri.toLowerCase() : "";
-        if (lowerUri.contains("..") || lowerUri.contains(";") || lowerUri.contains("%2e") || lowerUri.contains("%3b")) {
+        String rawUri = RequestPathSanitizer.extractRawUri(request);
+        String correlationId = RequestPathSanitizer.ensureCorrelationId(request, response);
+        if (RequestPathSanitizer.hasSuspiciousPathSequences(rawUri)) {
             sendError(response, HttpStatus.BAD_REQUEST.value(), "INVALID_PATH", "Invalid request path", correlationId);
             return;
         }
 
-        String path = rawUri != null ? rawUri.replaceAll("/+", "/") : "";
-        if (!path.startsWith("/api/merchant/v1/")) {
+        String normalizedRoutePath = RequestPathSanitizer.canonicalizeForRouting(rawUri);
+        if (!normalizedRoutePath.equals("/api/merchant/v1") && !normalizedRoutePath.startsWith("/api/merchant/v1/")) {
             filterChain.doFilter(request, response);
             return;
         }
+
+        String path = RequestPathSanitizer.normalizeSlashes(rawUri);
         CachedBodyHttpServletRequest wrappedRequest = new CachedBodyHttpServletRequest(request);
 
         String keyId = wrappedRequest.getHeader("X-OP-Key");
@@ -166,25 +179,18 @@ public class HmacFilter extends OncePerRequestFilter {
         return val == null || val.isBlank();
     }
 
-    private String ensureCorrelationId(HttpServletRequest request, HttpServletResponse response) {
-        Object existing = request.getAttribute("correlationId");
-        if (existing instanceof String s && !s.isBlank()) {
-            return s;
-        }
-        String header = request.getHeader("X-Correlation-Id");
-        String cid = (header != null && !header.isBlank()) ? header : UUID.randomUUID().toString();
-        request.setAttribute("correlationId", cid);
-        response.setHeader("X-Correlation-Id", cid);
-        return cid;
-    }
-
     private void sendError(HttpServletResponse response, int status, String code, String message, String correlationId)
             throws IOException {
         metrics.recordHmacRejected();
         response.setStatus(status);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType("application/json");
-        response.getWriter().write(String.format(
-                "{\"error\":\"%s\",\"message\":\"%s\",\"status\":%d,\"correlationId\":\"%s\",\"timestamp\":\"%s\"}",
-                code, message.replace("\"", "\\\""), status, correlationId, Instant.now().toString()));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", code);
+        body.put("message", message);
+        body.put("status", status);
+        body.put("correlationId", correlationId);
+        body.put("timestamp", Instant.now().toString());
+        response.getWriter().write(objectMapper.writeValueAsString(body));
     }
 }

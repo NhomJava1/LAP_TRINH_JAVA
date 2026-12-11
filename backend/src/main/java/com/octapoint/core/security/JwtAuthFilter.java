@@ -1,27 +1,40 @@
 package com.octapoint.core.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.octapoint.core.shared.ApiException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.UUID;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @Component
 @Order(2)
 public class JwtAuthFilter extends OncePerRequestFilter {
 
+    public static final String VERIFIED_JWT_ATTR = "octapoint.verifiedJwt";
+
     private final JwtService jwtService;
+    private final ObjectMapper objectMapper;
 
     public JwtAuthFilter(JwtService jwtService) {
+        this(jwtService, new ObjectMapper());
+    }
+
+    @Autowired
+    public JwtAuthFilter(JwtService jwtService, ObjectMapper objectMapper) {
         this.jwtService = jwtService;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -34,66 +47,96 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        String rawUri = request.getRequestURI();
-        String contextPath = request.getContextPath();
-        if (contextPath != null && !contextPath.isEmpty() && rawUri.startsWith(contextPath)) {
-            rawUri = rawUri.substring(contextPath.length());
-        }
-
-        String correlationId = ensureCorrelationId(request, response);
-        if (hasSuspiciousPathSequences(rawUri)) {
+        String rawUri = RequestPathSanitizer.extractRawUri(request);
+        String correlationId = RequestPathSanitizer.ensureCorrelationId(request, response);
+        if (RequestPathSanitizer.hasSuspiciousPathSequences(rawUri)) {
             sendError(response, HttpStatus.BAD_REQUEST.value(), "INVALID_PATH", "Invalid request path", correlationId);
             return;
         }
 
-        String path = rawUri.replaceAll("/+", "/");
+        String path = RequestPathSanitizer.canonicalizeForRouting(rawUri);
         boolean isProtectedActuator = (path.equals("/actuator") || path.startsWith("/actuator/"))
                 && !"/actuator/health".equals(path) && !"/actuator/info".equals(path);
         boolean isAdminRoute = path.equals("/api/admin") || path.startsWith("/api/admin/")
                 || path.equals("/api/v1/admin") || path.startsWith("/api/v1/admin/")
                 || path.equals("/api/v1/api-keys") || path.startsWith("/api/v1/api-keys/")
                 || isProtectedActuator;
-        boolean isPortalRoute = (path.startsWith("/api/portal/") && !path.startsWith("/api/portal/auth/"))
-                || path.startsWith("/api/v1/merchants/api-keys")
-                || path.startsWith("/api/v1/credits/");
+        boolean isAuthenticatedAuthRoute = path.equals("/api/portal/auth/logout");
+        boolean isOidcCallbackRoute = path.equals("/api/portal/auth/oidc/callback");
+        boolean isPortalRoute = path.equals("/api/portal")
+                || (path.startsWith("/api/portal/") && !path.startsWith("/api/portal/auth/"))
+                || path.equals("/api/v1/merchants/api-keys") || path.startsWith("/api/v1/merchants/api-keys/")
+                || path.equals("/api/v1/credits") || path.startsWith("/api/v1/credits/");
 
-        if (!isAdminRoute && !isPortalRoute) {
+        if (isOidcCallbackRoute) {
+            String optionalToken = extractBearerToken(request);
+            if (optionalToken != null) {
+                try {
+                    JwtService.VerifiedJwt verified = jwtService.verifyTokenDetails(optionalToken);
+                    request.setAttribute(PortalPrincipal.REQUEST_ATTR, verified.principal());
+                    request.setAttribute(VERIFIED_JWT_ATTR, verified);
+                } catch (ApiException ex) {
+                    sendError(response, ex.getStatus(), ex.getErrorCode(), ex.getMessage(), correlationId);
+                    return;
+                }
+            }
             filterChain.doFilter(request, response);
             return;
         }
-        String token = null;
-        String authHeader = request.getHeader("Authorization");
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            token = authHeader.substring(7).trim();
+
+        if (!isAdminRoute && !isPortalRoute && !isAuthenticatedAuthRoute) {
+            filterChain.doFilter(request, response);
+            return;
         }
 
-        if (token == null || token.isBlank()) {
+        String token = extractBearerToken(request);
+        if (token == null) {
             sendError(response, HttpStatus.UNAUTHORIZED.value(), "AUTH_MISSING_TOKEN", "Missing Bearer token",
                     correlationId);
             return;
         }
 
-        PortalPrincipal principal;
+        JwtService.VerifiedJwt verified;
         try {
-            principal = jwtService.verifyToken(token);
+            verified = jwtService.verifyTokenDetails(token);
         } catch (ApiException ex) {
             sendError(response, ex.getStatus(), ex.getErrorCode(), ex.getMessage(), correlationId);
             return;
         }
 
+        PortalPrincipal principal = verified.principal();
         if (isAdminRoute && !"ADMIN".equals(principal.role())) {
             sendError(response, HttpStatus.FORBIDDEN.value(), "FORBIDDEN_ADMIN_ONLY", "Admin role required",
                     correlationId);
             return;
         }
-        if (isPortalRoute && !"MERCHANT".equals(principal.role()) && !"STAFF".equals(principal.role())) {
-            sendError(response, HttpStatus.FORBIDDEN.value(), "FORBIDDEN_MERCHANT_ONLY",
-                    "Merchant or Staff role required", correlationId);
-            return;
+        if (isPortalRoute) {
+            if (!"MERCHANT".equals(principal.role()) && !"STAFF".equals(principal.role())) {
+                sendError(response, HttpStatus.FORBIDDEN.value(), "FORBIDDEN_MERCHANT_ONLY",
+                        "Merchant or Staff role required", correlationId);
+                return;
+            }
+            if (principal.tenantId() == null || principal.tenantId().isBlank()) {
+                sendError(response, HttpStatus.FORBIDDEN.value(), "FORBIDDEN_TENANT_SCOPE",
+                        "Tenant scope required", correlationId);
+                return;
+            }
         }
 
         request.setAttribute(PortalPrincipal.REQUEST_ATTR, principal);
+        request.setAttribute(VERIFIED_JWT_ATTR, verified);
         filterChain.doFilter(request, response);
+    }
+
+    private String extractBearerToken(HttpServletRequest request) {
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            String trimmed = authHeader.substring(7).trim();
+            if (!trimmed.isBlank()) {
+                return trimmed;
+            }
+        }
+        return null;
     }
 
     private void applySecurityHeaders(HttpServletResponse response) {
@@ -102,32 +145,17 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     }
 
-    private boolean hasSuspiciousPathSequences(String rawUri) {
-        if (rawUri == null) {
-            return false;
-        }
-        String lower = rawUri.toLowerCase();
-        return lower.contains("..") || lower.contains(";") || lower.contains("%2e") || lower.contains("%3b");
-    }
-
-    private String ensureCorrelationId(HttpServletRequest request, HttpServletResponse response) {
-        Object existing = request.getAttribute("correlationId");
-        if (existing instanceof String s && !s.isBlank()) {
-            return s;
-        }
-        String header = request.getHeader("X-Correlation-Id");
-        String cid = (header != null && !header.isBlank()) ? header : UUID.randomUUID().toString();
-        request.setAttribute("correlationId", cid);
-        response.setHeader("X-Correlation-Id", cid);
-        return cid;
-    }
-
     private void sendError(HttpServletResponse response, int status, String code, String message, String correlationId)
             throws IOException {
         response.setStatus(status);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType("application/json");
-        response.getWriter().write(String.format(
-                "{\"error\":\"%s\",\"message\":\"%s\",\"status\":%d,\"correlationId\":\"%s\",\"timestamp\":\"%s\"}",
-                code, message.replace("\"", "\\\""), status, correlationId, Instant.now().toString()));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", code);
+        body.put("message", message);
+        body.put("status", status);
+        body.put("correlationId", correlationId);
+        body.put("timestamp", Instant.now().toString());
+        response.getWriter().write(objectMapper.writeValueAsString(body));
     }
 }

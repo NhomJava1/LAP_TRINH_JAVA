@@ -170,7 +170,7 @@ export default function MerchantAnalyticsPage() {
 
       {analytics && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div className="text-xs font-medium text-slate-500 uppercase">Tổng giao dịch</div>
               <div className="text-2xl xl:text-3xl font-bold text-slate-900 mt-2 break-words">{analytics.totalTransactions}</div>
@@ -253,21 +253,21 @@ export default function MerchantAnalyticsPage() {
               {analytics.topCustomers.length === 0 ? (
                 <p className="text-sm text-slate-500">Chưa có khách hàng.</p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
+                <div className="portal-table-scroll">
+                  <table className="w-full min-w-0 text-left text-sm">
                     <thead className="border-b border-slate-200 text-slate-600">
                       <tr>
-                        <th className="py-2 font-semibold">Customer ID</th>
-                        <th className="py-2 font-semibold text-right">Số dư hiện tại</th>
-                        <th className="py-2 font-semibold text-right">Tổng tích lũy</th>
+                        <th className="py-2 pr-3 font-semibold">Customer ID</th>
+                        <th className="py-2 px-2 font-semibold text-right">Số dư hiện tại</th>
+                        <th className="py-2 pl-2 font-semibold text-right">Tổng tích lũy</th>
                       </tr>
                     </thead>
                     <tbody>
                       {analytics.topCustomers.map((c, idx) => (
                         <tr key={`${c.customerId}-${idx}`} className="border-b border-slate-100">
-                          <td className="py-2 font-mono text-xs break-all">{c.customerId}</td>
-                          <td className="py-2 text-right font-semibold whitespace-nowrap">{formatPoints(c.balance)}</td>
-                          <td className="py-2 text-right text-slate-500 whitespace-nowrap">
+                          <td className="py-2 pr-3 font-mono text-xs break-all min-w-0">{c.customerId}</td>
+                          <td className="py-2 px-2 text-right font-semibold whitespace-nowrap">{formatPoints(c.balance)}</td>
+                          <td className="py-2 pl-2 text-right text-slate-500 whitespace-nowrap">
                             {formatPoints(c.lifetimeEarnedPoints)}
                           </td>
                         </tr>
@@ -281,40 +281,30 @@ export default function MerchantAnalyticsPage() {
         </>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-sm">
+      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
         <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 font-semibold text-sm text-slate-700">
           Cảnh báo Giao dịch Bất thường &amp; Held Transactions (FR-22 / BE-08)
         </div>
-        <table className="w-full min-w-[900px] text-left text-sm">
-          <thead className="border-b border-slate-200 text-slate-600">
-            <tr>
-              <th className="p-4 font-semibold">Rule</th>
-              <th className="p-4 font-semibold">Mức độ</th>
-              <th className="p-4 font-semibold">Khách hàng</th>
-              <th className="p-4 font-semibold">Mô tả</th>
-              <th className="p-4 font-semibold">Trạng thái</th>
-              <th className="p-4 font-semibold">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {anomalies.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="p-6 text-center text-slate-500">
-                  Không có cảnh báo bất thường nào được ghi nhận.
-                </td>
-              </tr>
-            ) : (
-              anomalies.map((a) => {
-                const tone = anomalyStatusStyle(a.status);
-                return (
-                  <tr key={a.id} className="border-b border-slate-100 align-top">
-                    <td className="p-4 font-mono text-xs font-semibold text-slate-800">
-                      <div>{a.ruleCode}</div>
-                      <div className="text-slate-400">v{a.version ?? 0}</div>
-                    </td>
-                    <td className="p-4">
+
+        {/* Mobile card view */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {anomalies.length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-500">
+              Không có cảnh báo bất thường nào được ghi nhận.
+            </div>
+          ) : (
+            anomalies.map((a) => {
+              const tone = anomalyStatusStyle(a.status);
+              return (
+                <article key={a.id} className="p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono font-semibold text-slate-800 break-all">{a.ruleCode}</div>
+                      <div className="text-slate-400">v{a.version ?? 0} · {a.createdAt ? new Date(a.createdAt).toLocaleString('vi-VN') : '-'}</div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <span
-                        className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                        className={`px-2 py-0.5 rounded font-semibold ${
                           a.severity === 'HIGH'
                             ? 'bg-red-100 text-red-700'
                             : 'bg-amber-100 text-amber-800'
@@ -322,74 +312,181 @@ export default function MerchantAnalyticsPage() {
                       >
                         {a.severity}
                       </span>
-                    </td>
-                    <td className="p-4 font-mono text-xs">{a.customerId || '-'}</td>
-                    <td className="p-4 text-slate-700 text-xs max-w-md break-words">
-                      <div>{a.description}</div>
-                      {a.reviewReason && (
-                        <div className="mt-1 text-slate-500">
-                          Lý do: {a.reviewReason} ({a.reviewedBy ?? '-'})
-                        </div>
-                      )}
-                    </td>
-                    <td className="p-4 text-xs">
                       <span className={`px-2 py-0.5 rounded font-semibold ${statusToneClass[tone] ?? statusToneClass.neutral}`}>
                         {a.status}
                       </span>
-                      <div className="text-slate-400 mt-1">
-                        {a.createdAt ? new Date(a.createdAt).toLocaleString('vi-VN') : '-'}
-                      </div>
-                    </td>
-                    <td className="p-4 text-xs min-w-[220px] space-y-1.5">
-                      {canReview && a.status === 'OPEN' ? (
-                        <>
-                          <input
-                            type="text"
-                            value={reasons[a.id] ?? ''}
-                            onChange={(e) => setReasons((prev) => ({ ...prev, [a.id]: e.target.value }))}
-                            placeholder="Lý do xử lý (>=3 ký tự)..."
-                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
-                          />
-                          <div className="flex flex-wrap gap-1.5">
-                            <button
-                              type="button"
-                              disabled={busyId === a.id}
-                              onClick={() => void handleReview(a, 'RELEASE')}
-                              className="px-2 py-1 rounded bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
-                            >
-                              Release
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyId === a.id}
-                              onClick={() => void handleReview(a, 'REJECT')}
-                              className="px-2 py-1 rounded bg-red-700 text-white hover:bg-red-800 disabled:opacity-50"
-                            >
-                              Reject
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyId === a.id}
-                              onClick={() => void handleReview(a, 'DISMISS')}
-                              className="px-2 py-1 rounded border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                            >
-                              Dismiss
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        <span className="text-slate-400">
-                          {a.status === 'OPEN' ? 'Chỉ Merchant Owner xử lý' : 'Đã xử lý'}
-                        </span>
+                    </div>
+                  </div>
+                  <dl className="grid grid-cols-1 gap-2">
+                    <div className="min-w-0">
+                      <dt className="text-slate-500">Khách hàng</dt>
+                      <dd className="font-mono text-slate-800 break-all mt-0.5">{a.customerId || '-'}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-slate-500">Mô tả</dt>
+                      <dd className="text-slate-700 break-words mt-0.5">{a.description}</dd>
+                      {a.reviewReason && (
+                        <dd className="mt-1 text-slate-500 break-words">
+                          Lý do: {a.reviewReason} ({a.reviewedBy ?? '-'})
+                        </dd>
                       )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                    </div>
+                  </dl>
+                  {canReview && a.status === 'OPEN' ? (
+                    <div className="space-y-2 pt-1">
+                      <input
+                        type="text"
+                        value={reasons[a.id] ?? ''}
+                        onChange={(e) => setReasons((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                        placeholder="Lý do xử lý (>=3 ký tự)..."
+                        className="w-full min-w-0 px-3 py-2 border border-slate-300 rounded text-xs"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busyId === a.id}
+                          onClick={() => void handleReview(a, 'RELEASE')}
+                          className="flex-1 min-w-[84px] min-h-[38px] px-3 py-1.5 rounded bg-emerald-700 text-white font-medium hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          Release
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === a.id}
+                          onClick={() => void handleReview(a, 'REJECT')}
+                          className="flex-1 min-w-[84px] min-h-[38px] px-3 py-1.5 rounded bg-red-700 text-white font-medium hover:bg-red-800 disabled:opacity-50"
+                        >
+                          Reject
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === a.id}
+                          onClick={() => void handleReview(a, 'DISMISS')}
+                          className="flex-1 min-w-[84px] min-h-[38px] px-3 py-1.5 rounded border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-slate-400">
+                      {a.status === 'OPEN' ? 'Chỉ Merchant Owner xử lý' : 'Đã xử lý'}
+                    </div>
+                  )}
+                </article>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop & Tablet table view */}
+        <div className="hidden md:block portal-table-scroll">
+          <table className="w-full min-w-[900px] text-left text-sm">
+            <thead className="border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="p-4 font-semibold">Rule</th>
+                <th className="p-4 font-semibold">Mức độ</th>
+                <th className="p-4 font-semibold">Khách hàng</th>
+                <th className="p-4 font-semibold">Mô tả</th>
+                <th className="p-4 font-semibold">Trạng thái</th>
+                <th className="p-4 font-semibold">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {anomalies.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-slate-500">
+                    Không có cảnh báo bất thường nào được ghi nhận.
+                  </td>
+                </tr>
+              ) : (
+                anomalies.map((a) => {
+                  const tone = anomalyStatusStyle(a.status);
+                  return (
+                    <tr key={a.id} className="border-b border-slate-100 align-top">
+                      <td className="p-4 font-mono text-xs font-semibold text-slate-800">
+                        <div>{a.ruleCode}</div>
+                        <div className="text-slate-400">v{a.version ?? 0}</div>
+                      </td>
+                      <td className="p-4">
+                        <span
+                          className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                            a.severity === 'HIGH'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {a.severity}
+                        </span>
+                      </td>
+                      <td className="p-4 font-mono text-xs break-all">{a.customerId || '-'}</td>
+                      <td className="p-4 text-slate-700 text-xs max-w-md break-words">
+                        <div>{a.description}</div>
+                        {a.reviewReason && (
+                          <div className="mt-1 text-slate-500">
+                            Lý do: {a.reviewReason} ({a.reviewedBy ?? '-'})
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-4 text-xs">
+                        <span className={`px-2 py-0.5 rounded font-semibold ${statusToneClass[tone] ?? statusToneClass.neutral}`}>
+                          {a.status}
+                        </span>
+                        <div className="text-slate-400 mt-1">
+                          {a.createdAt ? new Date(a.createdAt).toLocaleString('vi-VN') : '-'}
+                        </div>
+                      </td>
+                      <td className="p-4 text-xs min-w-[220px] space-y-1.5">
+                        {canReview && a.status === 'OPEN' ? (
+                          <>
+                            <input
+                              type="text"
+                              value={reasons[a.id] ?? ''}
+                              onChange={(e) => setReasons((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                              placeholder="Lý do xử lý (>=3 ký tự)..."
+                              className="w-full min-w-0 px-2 py-1 border border-slate-300 rounded text-xs"
+                            />
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busyId === a.id}
+                                onClick={() => void handleReview(a, 'RELEASE')}
+                                className="px-2 py-1 rounded bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
+                              >
+                                Release
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === a.id}
+                                onClick={() => void handleReview(a, 'REJECT')}
+                                className="px-2 py-1 rounded bg-red-700 text-white hover:bg-red-800 disabled:opacity-50"
+                              >
+                                Reject
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === a.id}
+                                onClick={() => void handleReview(a, 'DISMISS')}
+                                className="px-2 py-1 rounded border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                              >
+                                Dismiss
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-slate-400">
+                            {a.status === 'OPEN' ? 'Chỉ Merchant Owner xử lý' : 'Đã xử lý'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

@@ -167,7 +167,7 @@ export default function AdminTenantManagementPage() {
   return (
     <div className="admin-tenants max-w-6xl mx-auto space-y-6">
       <div className="admin-tenant-heading">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Quản lý Tenant (Merchant)</h1>
           <p className="text-sm text-slate-500 mt-1">
             Duyệt đăng ký mới, từ chối hoặc tạm khóa Tenant vi phạm.
@@ -175,7 +175,7 @@ export default function AdminTenantManagementPage() {
         </div>
         <button
           onClick={loadTenants}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
+          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
         >
           Làm mới
         </button>
@@ -246,7 +246,7 @@ export default function AdminTenantManagementPage() {
                   </div>
                 </div>
 
-                <div className="admin-tenant-card-actions admin-tenant-status-actions">
+                <div className="admin-tenant-card-actions admin-tenant-status-actions flex-wrap gap-2">
                   {renderActions(t)}
                 </div>
               </article>
@@ -285,20 +285,20 @@ export default function AdminTenantManagementPage() {
                       <div className="font-mono">
                         {(t.gasUsedMist ?? 0).toLocaleString()} / {(t.gasQuotaMist ?? 0).toLocaleString()}
                       </div>
-                      <div className="flex gap-1">
+                      <div className="flex items-center gap-1">
                         <input
                           type="number"
                           min={0}
                           placeholder={String(t.gasQuotaMist ?? 10000000000)}
                           value={quotaInputs[t.id] ?? ''}
                           onChange={(e) => setQuotaInputs((prev) => ({ ...prev, [t.id]: e.target.value }))}
-                          className="w-28 px-2 py-1 border border-slate-300 rounded text-xs font-mono"
+                          className="w-28 h-9 min-h-[36px] px-2 py-1.5 border border-slate-300 rounded text-xs font-mono"
                         />
                         <button
                           type="button"
                           disabled={busyId === t.id}
                           onClick={() => updateGasQuota(t.id, t.gasQuotaMist ?? 10000000000)}
-                          className="px-2 py-1 rounded bg-slate-800 text-white text-xs hover:bg-slate-700"
+                          className="h-9 min-h-[36px] px-2.5 py-1.5 rounded bg-slate-800 text-white text-xs hover:bg-slate-700 whitespace-nowrap"
                         >
                           Set
                         </button>

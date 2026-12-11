@@ -54,7 +54,7 @@ export default function RegisterPage() {
 
   return (
     <div className="auth-page">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-md p-8">
+      <div className="auth-card">
         <div className="mb-6 text-center">
           <Link href="/" className="text-sm font-semibold text-teal-700 hover:underline">
             ← Về trang chủ OctaPoint
@@ -71,7 +71,7 @@ export default function RegisterPage() {
               <div className="font-semibold">Đăng ký thành công!</div>
               <p>
                 Doanh nghiệp <strong>{created.businessName}</strong> (Mã:{' '}
-                <code className="font-mono">{created.tenantId}</code>) đã được tạo với trạng thái{' '}
+                <code className="font-mono break-all">{created.tenantId}</code>) đã được tạo với trạng thái{' '}
                 <span className="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold text-xs">
                   {tenantStatusLabel(created.status)}
                 </span>
@@ -157,7 +157,7 @@ export default function RegisterPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full bg-emerald-600 text-white py-2.5 rounded-lg font-medium hover:bg-emerald-700 disabled:opacity-60 transition"
+                className="w-full bg-teal-700 text-white py-2.5 rounded-lg font-medium hover:bg-teal-800 disabled:opacity-60 transition"
               >
                 {submitting ? 'Đang tạo tài khoản...' : 'Đăng ký Merchant'}
               </button>
@@ -165,7 +165,7 @@ export default function RegisterPage() {
 
             <p className="text-center text-sm text-slate-600 mt-5">
               Đã có tài khoản?{' '}
-              <Link href="/login" className="text-blue-600 font-medium hover:underline">
+              <Link href="/login" className="text-teal-700 font-medium hover:underline">
                 Đăng nhập ngay
               </Link>
             </p>

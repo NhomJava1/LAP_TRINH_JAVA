@@ -256,8 +256,8 @@ async function findOwnedCreditAccount(tenantId: string, customerId: string): Pro
     for (const object of page.objects) {
       const json = (object as unknown as { json?: Record<string, unknown> | null }).json;
       if (!json ||
-        String(json.tenant_id ?? json.tenantId ?? '') !== tenantId ||
-        String(json.customer_id ?? json.customerId ?? '') !== customerId) {
+        vectorText(json.tenant_id ?? json.tenantId) !== tenantId ||
+        vectorText(json.customer_id ?? json.customerId) !== customerId) {
         continue;
       }
       if (found) {
@@ -331,8 +331,23 @@ export async function createAccount(
   };
 }
 
-function vectorText(value: unknown): string {
-  if (typeof value === 'string') return value;
+export function vectorText(value: unknown): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length >= 4 && trimmed.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) {
+      const buf = Buffer.from(trimmed, 'base64');
+      if (buf.toString('base64') === trimmed) {
+        const decoded = buf.toString('utf8');
+        const roundTrip = Buffer.from(decoded, 'utf8');
+        const isPrintableUtf8 =
+          roundTrip.equals(buf) && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]/.test(decoded);
+        if (isPrintableUtf8) {
+          return decoded;
+        }
+      }
+    }
+    return value;
+  }
   if (Array.isArray(value) && value.every((item) => Number.isInteger(item) && item >= 0 && item <= 255)) {
     return Buffer.from(value).toString('utf8');
   }
@@ -360,6 +375,29 @@ async function findSettlementEvent(eventId: string) {
   return null;
 }
 
+const PROPAGATION_RETRY_DELAYS_MS = [500, 1000, 1500, 2500, 3500];
+
+function isObjectNotFoundError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /object\s+0x[0-9a-f]+\s+not\s+found|objectnotfound|not\s+found/i.test(message);
+}
+
+async function getAccountObjectWithRetry(accountObjectId: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await suiClient.getObject({
+        objectId: accountObjectId,
+        include: { json: true, previousTransaction: true },
+      });
+    } catch (error) {
+      if (!isObjectNotFoundError(error) || attempt >= PROPAGATION_RETRY_DELAYS_MS.length) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, PROPAGATION_RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
+
 export async function settleAccountEvent(
   action: 'ISSUE' | 'REDEEM' | 'EXPIRE',
   accountObjectId: string,
@@ -368,7 +406,7 @@ export async function settleAccountEvent(
   eventId: string,
 ) {
   const signer = assertConfigured();
-  const current = await suiClient.getObject({ objectId: accountObjectId, include: { json: true, previousTransaction: true } });
+  const current = await getAccountObjectWithRetry(accountObjectId);
   const accountSequence = BigInt(String(current.object.json?.seq ?? '0'));
 
   if (accountSequence !== expectedSeq) {

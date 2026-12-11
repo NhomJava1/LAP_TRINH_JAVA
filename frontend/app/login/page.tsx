@@ -180,7 +180,7 @@ function LoginContent() {
 
   return (
     <div className="auth-page">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-md p-8">
+      <div className="auth-card">
         <div className="mb-6 text-center">
           <Link href="/" className="text-sm font-semibold text-teal-700 hover:underline">
             ← Về trang chủ OctaPoint
@@ -244,15 +244,15 @@ function LoginContent() {
           ) : (
             <p className="text-xs text-slate-500 text-center">
               Google OIDC / Enoki zkLogin chưa được cấu hình trên máy chủ (cần biến môi trường{' '}
-              <code className="font-mono">APP_OIDC_GOOGLE_CLIENT_ID</code>).
+              <code className="font-mono break-all">APP_OIDC_GOOGLE_CLIENT_ID</code>).
             </p>
           )}
         </div>
 
         <div className="mt-5 rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 space-y-1">
           <div className="font-semibold text-slate-700">Tài khoản Admin mặc định (Demo):</div>
-          <div>Email: <code className="font-mono text-slate-900">admin@octapoint.io</code></div>
-          <div>Mật khẩu: <code className="font-mono text-slate-900">admin123</code></div>
+          <div>Email: <code className="font-mono text-slate-900 break-all">admin@octapoint.io</code></div>
+          <div>Mật khẩu: <code className="font-mono text-slate-900 break-all">admin123</code></div>
         </div>
 
         <p className="text-center text-sm text-slate-600 mt-5">

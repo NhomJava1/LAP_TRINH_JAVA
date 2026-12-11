@@ -87,7 +87,7 @@ export default function AdminAnalyticsPage() {
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Analytics &amp; Cảnh báo hệ thống (Admin)</h1>
           <p className="text-sm text-slate-500 mt-1">
             Lưu lượng điểm toàn hệ thống, tỷ lệ quy đổi và các giao dịch bất thường.
@@ -95,7 +95,7 @@ export default function AdminAnalyticsPage() {
         </div>
         <button
           onClick={loadData}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
+          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
         >
           Làm mới
         </button>
@@ -105,7 +105,7 @@ export default function AdminAnalyticsPage() {
 
       {analytics && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div className="text-xs font-medium text-slate-500 uppercase">Tổng giao dịch</div>
               <div className="text-2xl xl:text-3xl font-bold text-slate-900 mt-2 break-words">{analytics.totalTransactions}</div>
@@ -188,21 +188,21 @@ export default function AdminAnalyticsPage() {
               {analytics.topCustomers.length === 0 ? (
                 <p className="text-sm text-slate-500">Chưa có khách hàng.</p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
+                <div className="overflow-x-auto min-w-0">
+                  <table className="w-full min-w-0 text-left text-sm">
                     <thead className="border-b border-slate-200 text-slate-600">
                       <tr>
-                        <th className="py-2 font-semibold">Customer ID</th>
-                        <th className="py-2 font-semibold text-right">Số dư hiện tại</th>
-                        <th className="py-2 font-semibold text-right">Tổng tích lũy</th>
+                        <th className="py-2 pr-2 font-semibold">Customer ID</th>
+                        <th className="py-2 px-2 font-semibold text-right">Số dư hiện tại</th>
+                        <th className="py-2 pl-2 font-semibold text-right">Tổng tích lũy</th>
                       </tr>
                     </thead>
                     <tbody>
                       {analytics.topCustomers.map((c, idx) => (
                         <tr key={`${c.customerId}-${idx}`} className="border-b border-slate-100">
-                          <td className="py-2 font-mono text-xs break-all">{c.customerId}</td>
-                          <td className="py-2 text-right font-semibold whitespace-nowrap">{formatPoints(c.balance)}</td>
-                          <td className="py-2 text-right text-slate-500 whitespace-nowrap">{formatPoints(c.lifetimeEarnedPoints)}</td>
+                          <td className="py-2 pr-2 font-mono text-xs break-all min-w-0">{c.customerId}</td>
+                          <td className="py-2 px-2 text-right font-semibold whitespace-nowrap">{formatPoints(c.balance)}</td>
+                          <td className="py-2 pl-2 text-right text-slate-500 whitespace-nowrap">{formatPoints(c.lifetimeEarnedPoints)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -218,7 +218,32 @@ export default function AdminAnalyticsPage() {
         <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 font-semibold text-sm text-slate-700">
           Cảnh báo Giao dịch Bất thường (Toàn hệ thống)
         </div>
-        <div className="overflow-x-auto">
+        <div className="md:hidden divide-y divide-slate-100">
+          {anomalies.length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-500">
+              Không có cảnh báo bất thường nào được ghi nhận.
+            </div>
+          ) : (
+            anomalies.map((a) => (
+              <article key={a.id} className="p-4 space-y-2 min-w-0">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold text-slate-800 break-all">{a.ruleCode}</span>
+                  <span
+                    className={`shrink-0 whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold ${auditResultStyleClass(a.severity)}`}
+                  >
+                    {a.severity}
+                  </span>
+                </div>
+                <div className="font-mono text-xs text-slate-500 break-all">
+                  Khách hàng: {a.customerId || '-'}
+                </div>
+                <p className="text-sm text-slate-700 break-words">{a.description}</p>
+                <div className="text-xs text-slate-500">{formatDailyDate(a.createdAt)}</div>
+              </article>
+            ))
+          )}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="border-b border-slate-200 text-slate-600">
               <tr>
@@ -242,7 +267,7 @@ export default function AdminAnalyticsPage() {
                     <td className="p-4 font-mono text-xs font-semibold text-slate-800 break-all">{a.ruleCode}</td>
                     <td className="p-4">
                       <span
-                        className={`px-2 py-0.5 rounded text-xs font-semibold ${auditResultStyleClass(a.severity)}`}
+                        className={`px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${auditResultStyleClass(a.severity)}`}
                       >
                         {a.severity}
                       </span>

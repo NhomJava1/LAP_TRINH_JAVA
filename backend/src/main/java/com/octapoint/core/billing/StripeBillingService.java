@@ -1,7 +1,12 @@
 package com.octapoint.core.billing;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.octapoint.core.ledger.IdempotencyRecord;
+import com.octapoint.core.ledger.IdempotencyRecordRepository;
 import com.octapoint.core.shared.ApiException;
 import com.octapoint.core.tenant.Tenant;
+import com.octapoint.core.tenant.TenantRepository;
 import com.octapoint.core.tenant.TenantService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -10,13 +15,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Instant;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 @Service
 public class StripeBillingService {
@@ -31,6 +33,9 @@ public class StripeBillingService {
     private final StripeBillingInvoiceRepository invoices;
     private final StripeBillingPaymentRepository payments;
     private final TenantService tenantService;
+    private final TenantRepository tenantRepository;
+    private final IdempotencyRecordRepository idempotencyRecordRepository;
+    private final ObjectMapper objectMapper;
 
     public StripeBillingService(
             StripeBillingProvider provider,
@@ -38,13 +43,19 @@ public class StripeBillingService {
             StripeBillingAccountRepository accounts,
             StripeBillingInvoiceRepository invoices,
             StripeBillingPaymentRepository payments,
-            TenantService tenantService) {
+            TenantService tenantService,
+            TenantRepository tenantRepository,
+            IdempotencyRecordRepository idempotencyRecordRepository,
+            ObjectMapper objectMapper) {
         this.provider = provider;
         this.properties = properties;
         this.accounts = accounts;
         this.invoices = invoices;
         this.payments = payments;
         this.tenantService = tenantService;
+        this.tenantRepository = tenantRepository;
+        this.idempotencyRecordRepository = idempotencyRecordRepository;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -61,28 +72,53 @@ public class StripeBillingService {
         if (!provider.isConfigured()) {
             throw unavailable();
         }
+        if (tenant == null || tenant.getId() == null || tenant.getId().isBlank()) {
+            throw new ApiException(HttpStatus.NOT_FOUND.value(), "TENANT_NOT_FOUND", "Tenant not found");
+        }
 
-        StripeBillingAccount account = accounts.findById(tenant.getId()).orElseGet(() -> {
+        Tenant lockedTenant = tenantRepository.findByIdForUpdate(tenant.getId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND.value(), "TENANT_NOT_FOUND",
+                        "Tenant not found: " + tenant.getId()));
+
+        String trimmedKey = idempotencyKey.trim();
+        String scopedRecordKey = "BILLING_PLAN:" + sha256Hex(lockedTenant.getId() + ":" + trimmedKey);
+        String requestHash = sha256Hex("PLAN:" + plan);
+        IdempotencyRecord existingRecord = idempotencyRecordRepository.findById(scopedRecordKey).orElse(null);
+        if (existingRecord != null) {
+            if (!requestHash.equals(existingRecord.getRequestHash())) {
+                throw new ApiException(HttpStatus.CONFLICT.value(), "IDEMPOTENCY_KEY_REUSED",
+                        "Idempotency key was already used for a different plan change");
+            }
+            PlanChangeResult cached = deserializeResult(existingRecord.getResponseBody());
+            return new PlanChangeResult(cached.plan(), cached.stripeSubscriptionId(), cached.status(),
+                    cached.checkoutSessionId(), cached.checkoutUrl(), false);
+        }
+
+        StripeBillingAccount account = accounts.findById(lockedTenant.getId()).orElseGet(() -> {
             StripeBillingAccount created = new StripeBillingAccount();
-            created.setTenantId(tenant.getId());
+            created.setTenantId(lockedTenant.getId());
             return created;
         });
         String status = account.getSubscriptionStatus();
         if (account.getStripeSubscriptionId() != null && CHANGEABLE_STATUSES.contains(status)) {
             if (plan.equals(account.getSubscriptionPlan())) {
-                return new PlanChangeResult(plan, account.getStripeSubscriptionId(), status,
+                PlanChangeResult result = new PlanChangeResult(plan, account.getStripeSubscriptionId(), status,
                         account.getCheckoutSessionId(), account.getCheckoutUrl(), false);
+                saveIdempotencyRecord(scopedRecordKey, lockedTenant.getId(), requestHash, result);
+                return result;
             }
             try {
                 StripeBillingProvider.SubscriptionState updated = provider.changeSubscriptionPlan(
                         account.getStripeSubscriptionId(), properties.priceIdFor(plan),
-                        idempotencyKey("subscription", tenant.getId(), idempotencyKey));
+                        idempotencyKey("subscription", lockedTenant.getId(), trimmedKey));
                 account.setSubscriptionPlan(plan);
                 account.setPendingPlan(null);
                 account.setSubscriptionStatus(updated.status());
                 accounts.save(account);
-                tenantService.updateSubscriptionPlan(tenant.getId(), plan);
-                return new PlanChangeResult(plan, updated.id(), updated.status(), null, null, true);
+                tenantService.updateSubscriptionPlan(lockedTenant.getId(), plan);
+                PlanChangeResult result = new PlanChangeResult(plan, updated.id(), updated.status(), null, null, true);
+                saveIdempotencyRecord(scopedRecordKey, lockedTenant.getId(), requestHash, result);
+                return result;
             } catch (StripeJavaBillingProvider.StripeProviderException e) {
                 throw providerFailure();
             }
@@ -93,7 +129,10 @@ public class StripeBillingService {
                 throw new ApiException(HttpStatus.CONFLICT.value(), "BILLING_CHECKOUT_PENDING",
                         "Complete or expire the existing subscription checkout before choosing another plan");
             }
-            return new PlanChangeResult(plan, null, status, account.getCheckoutSessionId(), account.getCheckoutUrl(), false);
+            PlanChangeResult result = new PlanChangeResult(plan, null, status,
+                    account.getCheckoutSessionId(), account.getCheckoutUrl(), false);
+            saveIdempotencyRecord(scopedRecordKey, lockedTenant.getId(), requestHash, result);
+            return result;
         }
         if (account.getStripeSubscriptionId() != null && !TERMINAL_STATUSES.contains(status)) {
             throw new ApiException(HttpStatus.CONFLICT.value(), "BILLING_SUBSCRIPTION_STATE_UNAVAILABLE",
@@ -102,24 +141,26 @@ public class StripeBillingService {
 
         try {
             if (account.getStripeCustomerId() == null) {
-                String customerId = provider.createCustomer(tenant,
-                        idempotencyKey("customer", tenant.getId(), "singleton"));
+                String customerId = provider.createCustomer(lockedTenant,
+                        idempotencyKey("customer", lockedTenant.getId(), "singleton"));
                 account.setStripeCustomerId(customerId);
             }
             StripeBillingProvider.CheckoutSession session = provider.createSubscriptionCheckout(
-                    tenant,
+                    lockedTenant,
                     account.getStripeCustomerId(),
                     plan,
                     properties.priceIdFor(plan),
                     properties.getSuccessUrl(),
                     properties.getCancelUrl(),
-                    idempotencyKey("checkout", tenant.getId(), idempotencyKey));
+                    idempotencyKey("checkout", lockedTenant.getId(), trimmedKey));
             account.setCheckoutSessionId(session.id());
             account.setCheckoutUrl(session.url());
             account.setPendingPlan(plan);
             account.setSubscriptionStatus("CHECKOUT_PENDING");
             accounts.save(account);
-            return new PlanChangeResult(plan, null, "CHECKOUT_PENDING", session.id(), session.url(), true);
+            PlanChangeResult result = new PlanChangeResult(plan, null, "CHECKOUT_PENDING", session.id(), session.url(), true);
+            saveIdempotencyRecord(scopedRecordKey, lockedTenant.getId(), requestHash, result);
+            return result;
         } catch (StripeJavaBillingProvider.StripeProviderException e) {
             throw providerFailure();
         }
@@ -187,12 +228,37 @@ public class StripeBillingService {
     }
 
     private String idempotencyKey(String operation, String tenantId, String requestKey) {
+        return "op_" + operation + "_" + sha256Hex(operation + ":" + tenantId + ":" + requestKey);
+    }
+
+    private String sha256Hex(String material) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            String material = operation + ":" + tenantId + ":" + requestKey;
-            return "op_" + operation + "_" + HexFormat.of().formatHex(digest.digest(material.getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(digest.digest(material.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    private void saveIdempotencyRecord(String scopedKey, String tenantId, String requestHash, PlanChangeResult result) {
+        try {
+            IdempotencyRecord record = new IdempotencyRecord();
+            record.setIdempotencyKey(scopedKey);
+            record.setTenantId(tenantId);
+            record.setRequestHash(requestHash);
+            record.setStatusCode(HttpStatus.OK.value());
+            record.setResponseBody(objectMapper.writeValueAsString(result));
+            idempotencyRecordRepository.save(record);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize billing idempotency record", e);
+        }
+    }
+
+    private PlanChangeResult deserializeResult(String json) {
+        try {
+            return objectMapper.readValue(json, PlanChangeResult.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to deserialize billing idempotency record", e);
         }
     }
 
