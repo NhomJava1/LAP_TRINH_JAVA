@@ -228,7 +228,30 @@ function MerchantBillingContent() {
   };
 
   if (loading && !billing) return <div className="text-slate-500">Đang tải thông tin thanh toán...</div>;
-  if (!billing) return <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{error ?? 'Chưa có dữ liệu thanh toán.'}</div>;
+  if (!billing) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6">
+        <PageHeader
+          eyebrow={<p className="text-sm font-medium text-teal-700">Merchant Portal</p>}
+          title="Gói dịch vụ & thanh toán"
+          subtitle="Phí tạm tính và trạng thái Stripe được hiển thị tách biệt; chỉ webhook từ Core xác nhận entitlement."
+          titleClassName="mt-1 text-2xl font-bold text-slate-900"
+          subtitleClassName="mt-2 text-sm text-slate-600"
+          actions={
+            <Link href="/merchant/settings" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50">
+              Quay lại cài đặt
+            </Link>
+          }
+          onRefresh={() => void loadBilling()}
+          refreshing={loading}
+          refreshDisabled={busy}
+          refreshLabel="Làm mới trạng thái"
+          refreshClassName="sm:px-4 sm:py-2"
+        />
+        <FeedbackBanner tone="error" message={error ?? 'Chưa có dữ liệu thanh toán.'} />
+      </div>
+    );
+  }
 
   const stripe = billing.stripeBilling;
   const providerAvailable = billing.billingMode === 'STRIPE';

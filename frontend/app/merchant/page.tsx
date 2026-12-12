@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
 import { PageHeader } from '@/components/PageHeader';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useAsyncResource } from '@/hooks/useAsyncResource';
@@ -48,7 +49,19 @@ export default function MerchantDashboardPage() {
   );
 
   if (loading && !data) return <div className="text-slate-500">Đang tải tổng quan Merchant...</div>;
-  if (error && !data) return <div className="p-4 rounded-lg bg-red-50 text-red-700 border border-red-200">{error}</div>;
+  if (error && !data) {
+    return (
+      <div className="max-w-6xl mx-auto space-y-6">
+        <PageHeader
+          title="Tổng quan Merchant"
+          subtitle="Theo dõi trạng thái cửa hàng, quy tắc tích điểm và thống kê vận hành."
+          onRefresh={() => void reload()}
+          refreshing={loading}
+        />
+        <FeedbackBanner tone="error" message={error} />
+      </div>
+    );
+  }
   if (!data) return null;
 
   return (
