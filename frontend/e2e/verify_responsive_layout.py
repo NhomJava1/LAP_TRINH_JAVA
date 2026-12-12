@@ -1463,6 +1463,16 @@ def verify_interactive_and_conditional_states(
             page.goto(f"{base_url}/merchant/history", wait_until="domcontentloaded", timeout=20_000)
             wait_for_page_ready(page)
 
+            if vw >= 1024:
+                sidebar = page.locator(".merchant-portal .portal-sidebar")
+                menu_btn = page.locator(".merchant-portal button.topbar-menu-btn")
+                if not sidebar.is_visible():
+                    issues.append("merchant_sidebar_not_visible_on_desktop")
+                if menu_btn.is_visible():
+                    issues.append("merchant_menu_button_visible_on_desktop")
+                results.append(CheckResult(name="interactive:merchant_desktop_sidebar", viewport=f"{vw}x{vh}", passed=len(issues) == 0, issues=issues))
+                continue
+
             menu_btn = page.locator("button.topbar-menu-btn")
             menu = page.locator("#portal-nav-menu")
 
