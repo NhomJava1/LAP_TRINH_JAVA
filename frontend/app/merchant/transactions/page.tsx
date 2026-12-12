@@ -3,10 +3,12 @@
 import Link from 'next/link';
 import { FormEvent, useState } from 'react';
 import { Camera } from 'lucide-react';
-import { QrScannerModal } from '@/components/QrScannerModal';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { PageHeader } from '@/components/PageHeader';
+import { QrScannerModal } from '@/components/QrScannerModal';
 import { extractOpqrToken } from '@/features/rewards/contracts.mjs';
 import { ApiError, apiFetch } from '@/lib/api';
+import { formatNumber } from '@/lib/formatters';
 import { isDefinitiveRejection, planSubmission } from '@/features/credits/pendingOperation.mjs';
 import { useAuthStore } from '@/store/autoStore';
 import { toast } from '@/store/toastStore';
@@ -129,12 +131,12 @@ export default function MerchantTransactionsPage() {
       setValue('');
       const pts = response.pointsIssued ?? response.pointsRedeemed ?? 0;
       if (response.status === 'HELD') {
-        toast.warning(`Giao dịch đang bị tạm giữ để kiểm tra an toàn (${pts.toLocaleString('vi-VN')} điểm).`);
+        toast.warning(`Giao dịch đang bị tạm giữ để kiểm tra an toàn (${formatNumber(pts)} điểm).`);
       } else {
         toast.success(
           transaction.kind === 'issue'
-            ? `Đã cấp ${pts.toLocaleString('vi-VN')} điểm thành công.`
-            : `Đã đổi ${pts.toLocaleString('vi-VN')} điểm thành công.`,
+            ? `Đã cấp ${formatNumber(pts)} điểm thành công.`
+            : `Đã đổi ${formatNumber(pts)} điểm thành công.`,
         );
       }
     } catch (requestError) {
@@ -190,13 +192,13 @@ export default function MerchantTransactionsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div>
-        <p className="text-sm font-medium text-teal-700">Cổng cửa hàng</p>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">Tích &amp; đổi điểm cho khách hàng</h1>
-        <p className="mt-2 text-sm text-slate-600">
-          Nhập mã khách hàng (hoặc số điện thoại) và giá trị hóa đơn để cấp điểm thưởng hoặc đổi điểm giảm giá ngay tại quầy.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow={<p className="text-sm font-medium text-teal-700">Cổng cửa hàng</p>}
+        title="Tích & đổi điểm cho khách hàng"
+        subtitle="Nhập mã khách hàng (hoặc số điện thoại) và giá trị hóa đơn để cấp điểm thưởng hoặc đổi điểm giảm giá ngay tại quầy."
+        titleClassName="mt-1 text-2xl font-bold text-slate-900"
+        subtitleClassName="mt-2 text-sm text-slate-600"
+      />
 
       {!isOwner && (
         <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -264,9 +266,9 @@ export default function MerchantTransactionsPage() {
               <div className="min-w-0"><dt className="text-emerald-800">Tên hiển thị</dt><dd className="mt-0.5 break-words font-medium text-emerald-950">{verified.displayName ?? '—'}</dd></div>
               <div className="min-w-0"><dt className="text-emerald-800">Số điện thoại</dt><dd className="mt-0.5 break-words font-medium text-emerald-950">{verified.phone ?? '—'}</dd></div>
               <div className="min-w-0"><dt className="text-emerald-800">Mã khách hàng</dt><dd className="mt-0.5 break-all font-mono text-emerald-950">{verified.customerId}</dd></div>
-              <div className="min-w-0"><dt className="text-emerald-800">Số dư điểm</dt><dd className="mt-0.5 font-semibold text-emerald-950">{verified.balance?.toLocaleString('vi-VN') ?? '—'}</dd></div>
+              <div className="min-w-0"><dt className="text-emerald-800">Số dư điểm</dt><dd className="mt-0.5 font-semibold text-emerald-950">{formatNumber(verified.balance, '—')}</dd></div>
               <div className="min-w-0"><dt className="text-emerald-800">Hạng</dt><dd className="mt-0.5 font-semibold text-emerald-950">{verified.tier ?? '—'}</dd></div>
-              <div className="min-w-0"><dt className="text-emerald-800">Tổng điểm đã tích</dt><dd className="mt-0.5 font-semibold text-emerald-950">{verified.lifetimeEarnedPoints?.toLocaleString('vi-VN') ?? '—'}</dd></div>
+              <div className="min-w-0"><dt className="text-emerald-800">Tổng điểm đã tích</dt><dd className="mt-0.5 font-semibold text-emerald-950">{formatNumber(verified.lifetimeEarnedPoints, '—')}</dd></div>
             </dl>
           </div>
         )}
@@ -405,8 +407,8 @@ export default function MerchantTransactionsPage() {
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
             <div className="min-w-0"><dt className="text-emerald-800">Transaction ID</dt><dd className="mt-1 break-all font-mono">{result.transactionId}</dd></div>
             <div className="min-w-0"><dt className="text-emerald-800">Customer</dt><dd className="mt-1 break-all font-medium">{result.customerId}</dd></div>
-            <div className="min-w-0"><dt className="text-emerald-800">Điểm giao dịch</dt><dd className="mt-1 font-semibold">{points?.toLocaleString('vi-VN') ?? '—'}</dd></div>
-            <div className="min-w-0"><dt className="text-emerald-800">Số dư sau giao dịch</dt><dd className="mt-1 font-semibold">{balance?.toLocaleString('vi-VN') ?? '—'}</dd></div>
+            <div className="min-w-0"><dt className="text-emerald-800">Điểm giao dịch</dt><dd className="mt-1 font-semibold">{formatNumber(points, '—')}</dd></div>
+            <div className="min-w-0"><dt className="text-emerald-800">Số dư sau giao dịch</dt><dd className="mt-1 font-semibold">{formatNumber(balance, '—')}</dd></div>
             <div className="min-w-0"><dt className="text-emerald-800">Settlement</dt><dd className="mt-1 font-semibold">{result.settlementStatus ?? 'PENDING'}</dd></div>
             <div className="min-w-0"><dt className="text-emerald-800">Mode</dt><dd className="mt-1 font-semibold">{result.settlementMode ?? 'LIVE'}</dd></div>
           </dl>

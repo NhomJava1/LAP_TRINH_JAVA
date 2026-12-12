@@ -1,8 +1,13 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { ApiError, apiFetch } from '@/lib/api';
+import { formatDateTime, formatNumber } from '@/lib/formatters';
 import { useAuthStore } from '@/store/autoStore';
 import {
   campaignMinDates,
@@ -63,51 +68,38 @@ const statusLabels: Record<CampaignStatus, string> = {
   CANCELLED: 'Đã hủy',
 };
 
-const statusStyles: Record<CampaignStatus, string> = {
-  DRAFT: 'bg-slate-100 text-slate-700',
-  SCHEDULED: 'bg-blue-100 text-blue-800',
-  ACTIVE: 'bg-emerald-100 text-emerald-800',
-  COMPLETED: 'bg-indigo-100 text-indigo-800',
-  CANCELLED: 'bg-rose-100 text-rose-800',
+const statusTones: Record<CampaignStatus, StatusTone> = {
+  DRAFT: 'neutral',
+  SCHEDULED: 'info',
+  ACTIVE: 'success',
+  COMPLETED: 'info',
+  CANCELLED: 'danger',
 };
-
-function formatDate(value: string) {
-  return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
-}
-
-function formatPoints(value: number) {
-  return new Intl.NumberFormat('vi-VN').format(value);
-}
 
 export default function MerchantCampaignsPage() {
   const role = useAuthStore((state) => state.role);
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [draft, setDraft] = useState<CampaignDraft>(initialDraft);
-  const [loading, setLoading] = useState(true);
-  const [hasLoaded, setHasLoaded] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyCampaigns, setBusyCampaigns] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [clock, setClock] = useState(0);
 
-  const loadCampaigns = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const data = await apiFetch<Campaign[]>('/api/portal/campaigns');
-      setCampaigns(data);
-      setHasLoaded(true);
-    } catch (requestError) {
-      setLoadError(requestError instanceof Error ? requestError.message : 'Không thể tải chiến dịch.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const {
+    data: campaigns,
+    loading,
+    hasLoaded,
+    error: loadError,
+    reload: loadCampaigns,
+  } = useAsyncResource<Campaign[]>(
+    () => apiFetch<Campaign[]>('/api/portal/campaigns'),
+    {
+      initialData: [],
+      fallbackError: 'Không thể tải chiến dịch.',
+    },
+  );
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void loadCampaigns(), 0);
     const initialClock = window.setTimeout(() => {
       const nowMs = Date.now();
       setClock(nowMs);
@@ -123,11 +115,10 @@ export default function MerchantCampaignsPage() {
     }, 0);
     const refreshClock = window.setInterval(() => setClock(Date.now()), 30_000);
     return () => {
-      window.clearTimeout(timer);
       window.clearTimeout(initialClock);
       window.clearInterval(refreshClock);
     };
-  }, [loadCampaigns]);
+  }, []);
 
   const summary = useMemo(() => ({
     active: campaigns.filter((campaign) => campaign.status === 'ACTIVE').length,
@@ -212,25 +203,26 @@ export default function MerchantCampaignsPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-7">
-      <header className="flex flex-col gap-5 border-b border-slate-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 max-w-2xl">
-          <p className="text-sm font-semibold text-teal-800">Merchant portal / Loyalty</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Chiến dịch điểm thưởng</h1>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            Lên lịch ưu đãi có giới hạn ngân sách, thời gian và nhóm khách hàng. Điểm thưởng được ghi cùng giao dịch tích điểm.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-3 text-sm">
-          <div className="min-w-28 border-l-2 border-emerald-600 pl-3">
-            <div className="text-2xl font-semibold tabular-nums text-slate-950">{summary.active}</div>
-            <div className="text-slate-500">Đang chạy</div>
+      <PageHeader
+        eyebrow={<p className="text-sm font-semibold text-teal-800">Merchant portal / Loyalty</p>}
+        title="Chiến dịch điểm thưởng"
+        subtitle="Lên lịch ưu đãi có giới hạn ngân sách, thời gian và nhóm khách hàng. Điểm thưởng được ghi cùng giao dịch tích điểm."
+        className="border-b border-slate-200 pb-6"
+        titleClassName="mt-2 text-3xl font-semibold tracking-tight text-slate-950"
+        subtitleClassName="mt-2 max-w-2xl text-sm leading-6 text-slate-600"
+        actions={
+          <div className="flex flex-wrap gap-3 text-sm">
+            <div className="min-w-28 border-l-2 border-emerald-600 pl-3">
+              <div className="text-2xl font-semibold tabular-nums text-slate-950">{summary.active}</div>
+              <div className="text-slate-500">Đang chạy</div>
+            </div>
+            <div className="min-w-28 border-l-2 border-blue-600 pl-3">
+              <div className="text-2xl font-semibold tabular-nums text-slate-950">{summary.scheduled}</div>
+              <div className="text-slate-500">Đã lên lịch</div>
+            </div>
           </div>
-          <div className="min-w-28 border-l-2 border-blue-600 pl-3">
-            <div className="text-2xl font-semibold tabular-nums text-slate-950">{summary.scheduled}</div>
-            <div className="text-slate-500">Đã lên lịch</div>
-          </div>
-        </div>
-      </header>
+        }
+      />
 
       <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
@@ -239,7 +231,7 @@ export default function MerchantCampaignsPage() {
         <div className="min-w-0">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-lg font-semibold text-slate-950">Danh sách chiến dịch</h2>
-            <p className="text-sm text-slate-500">Còn {formatPoints(summary.remaining)} điểm trong ngân sách</p>
+            <p className="text-sm text-slate-500">Còn {formatNumber(summary.remaining)} điểm trong ngân sách</p>
           </div>
           {listViewState === 'error' ? (
             <div role="alert" className="border border-rose-200 bg-rose-50 px-6 py-8 text-center">
@@ -255,10 +247,11 @@ export default function MerchantCampaignsPage() {
               </button>
             </div>
           ) : listViewState === 'empty' ? (
-            <div className="border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-              <h3 className="font-semibold text-slate-900">Chưa có chiến dịch nào</h3>
-              <p className="mt-2 text-sm text-slate-600">Tạo chiến dịch đầu tiên để bắt đầu thưởng điểm theo thời gian và nhóm khách hàng.</p>
-            </div>
+            <EmptyState
+              title="Chưa có chiến dịch nào"
+              description="Tạo chiến dịch đầu tiên để bắt đầu thưởng điểm theo thời gian và nhóm khách hàng."
+              className="py-12"
+            />
           ) : (
             <div className="overflow-hidden border border-slate-200 bg-white rounded-xl">
               {loadError && (
@@ -290,26 +283,26 @@ export default function MerchantCampaignsPage() {
                         <div className="min-w-0">
                           <div className="text-sm font-semibold text-slate-950 break-words">{campaign.name}</div>
                           <div className="mt-1 text-slate-500">
-                            {campaign.multiplier}× · tối đa {formatPoints(campaign.perTransactionCapPoints)} điểm/lượt
+                            {campaign.multiplier}× · tối đa {formatNumber(campaign.perTransactionCapPoints)} điểm/lượt
                           </div>
                         </div>
-                        <span className={`shrink-0 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[campaign.status]}`}>
+                        <StatusBadge tone={statusTones[campaign.status]} className="shrink-0 py-1">
                           {statusLabels[campaign.status]}
-                        </span>
+                        </StatusBadge>
                       </div>
                       <dl className="grid grid-cols-1 gap-2">
                         <div className="min-w-0">
                           <dt className="text-slate-500">Thời gian</dt>
                           <dd className="text-slate-700 mt-0.5">
-                            <div>Bắt đầu {formatDate(campaign.startsAt)}</div>
-                            <div>Kết thúc {formatDate(campaign.endsAt)}</div>
+                            <div>Bắt đầu {formatDateTime(campaign.startsAt)}</div>
+                            <div>Kết thúc {formatDateTime(campaign.endsAt)}</div>
                           </dd>
                         </div>
                         <div className="min-w-0">
                           <dt className="text-slate-500">Ngân sách còn lại</dt>
                           <dd className="tabular-nums text-slate-800 mt-0.5">
-                            <span className="font-semibold">{formatPoints(campaign.remainingBudgetPoints)} điểm</span>
-                            <span className="text-slate-500"> · Đã dùng {formatPoints(campaign.usedBudgetPoints)} / {formatPoints(campaign.totalBudgetPoints)}</span>
+                            <span className="font-semibold">{formatNumber(campaign.remainingBudgetPoints)} điểm</span>
+                            <span className="text-slate-500"> · Đã dùng {formatNumber(campaign.usedBudgetPoints)} / {formatNumber(campaign.totalBudgetPoints)}</span>
                           </dd>
                         </div>
                         {campaign.audienceCustomerIds.length > 0 && (
@@ -380,20 +373,20 @@ export default function MerchantCampaignsPage() {
                         <tr key={campaign.id}>
                           <td className="px-4 py-4 align-top">
                             <div className="font-semibold text-slate-950">{campaign.name}</div>
-                            <div className="mt-1 text-xs text-slate-500">{campaign.multiplier}× · tối đa {formatPoints(campaign.perTransactionCapPoints)} điểm/lượt</div>
+                            <div className="mt-1 text-xs text-slate-500">{campaign.multiplier}× · tối đa {formatNumber(campaign.perTransactionCapPoints)} điểm/lượt</div>
                           </td>
                           <td className="px-4 py-4 align-top text-xs leading-5 text-slate-600">
-                            <div>Bắt đầu {formatDate(campaign.startsAt)}</div>
-                            <div>Kết thúc {formatDate(campaign.endsAt)}</div>
+                            <div>Bắt đầu {formatDateTime(campaign.startsAt)}</div>
+                            <div>Kết thúc {formatDateTime(campaign.endsAt)}</div>
                           </td>
                           <td className="px-4 py-4 align-top tabular-nums text-slate-800">
-                            <div className="font-semibold">{formatPoints(campaign.remainingBudgetPoints)} điểm</div>
-                            <div className="mt-1 text-xs text-slate-500">Đã dùng {formatPoints(campaign.usedBudgetPoints)} / {formatPoints(campaign.totalBudgetPoints)}</div>
+                            <div className="font-semibold">{formatNumber(campaign.remainingBudgetPoints)} điểm</div>
+                            <div className="mt-1 text-xs text-slate-500">Đã dùng {formatNumber(campaign.usedBudgetPoints)} / {formatNumber(campaign.totalBudgetPoints)}</div>
                           </td>
                           <td className="px-4 py-4 align-top">
-                            <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[campaign.status]}`}>
+                            <StatusBadge tone={statusTones[campaign.status]} className="py-1">
                               {statusLabels[campaign.status]}
-                            </span>
+                            </StatusBadge>
                             {campaign.audienceCustomerIds.length > 0 && (
                               <div className="mt-2 text-xs text-slate-500">{campaign.audienceCustomerIds.length} khách hàng</div>
                             )}

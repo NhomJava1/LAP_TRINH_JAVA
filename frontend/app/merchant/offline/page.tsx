@@ -1,9 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { RefreshButton } from '@/components/RefreshButton';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { apiFetch } from '@/lib/api';
+import { formatNumber } from '@/lib/formatters';
 import { normalizeOfflineBatch, normalizeOfflineSnapshot, offlineResultTone } from '@/features/offline/contracts.mjs';
 import { useAuthStore } from '@/store/autoStore';
 
@@ -18,11 +22,19 @@ interface ConflictItem {
   createdAt: string | null;
 }
 
+interface OfflineData {
+  snapshots: ReturnType<typeof normalizeOfflineSnapshot>[];
+  batches: ReturnType<typeof normalizeOfflineBatch>[];
+  conflicts: ConflictItem[];
+}
+
+function offlineStatusTone(tone: string): StatusTone {
+  if (tone === 'success' || tone === 'warning') return tone;
+  return 'danger';
+}
+
 export default function MerchantOfflinePosPage() {
   const { role } = useAuthStore();
-  const [snapshots, setSnapshots] = useState<ReturnType<typeof normalizeOfflineSnapshot>[]>([]);
-  const [batches, setBatches] = useState<ReturnType<typeof normalizeOfflineBatch>[]>([]);
-  const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
 
   const [customerId, setCustomerId] = useState('');
   const [deviceId, setDeviceId] = useState('POS-TERMINAL-01');
@@ -37,65 +49,44 @@ export default function MerchantOfflinePosPage() {
   const [syncOrderId, setSyncOrderId] = useState('POS-ORD-1');
   const [lastSyncResults, setLastSyncResults] = useState<ConflictItem[] | null>(null);
 
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const loadAll = async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const {
+    data,
+    loading,
+    error,
+    setError,
+    reload: loadAll,
+  } = useAsyncResource<OfflineData>(
+    async () => {
       const [snaps, batchRows, conflictRows] = await Promise.all([
         apiFetch<Record<string, unknown>[]>('/api/portal/offline/snapshots'),
         apiFetch<Record<string, unknown>[]>('/api/portal/offline/batches'),
         apiFetch<ConflictItem[]>('/api/portal/offline/conflicts'),
       ]);
       const normalizedSnaps = snaps.map(normalizeOfflineSnapshot);
-      setSnapshots(normalizedSnaps);
-      setBatches(batchRows.map(normalizeOfflineBatch));
-      setConflicts(conflictRows);
-      if (!syncSnapshotId && normalizedSnaps.length > 0) {
-        setSyncSnapshotId(normalizedSnaps[0].snapshotId);
-        setSyncDeviceId(normalizedSnaps[0].deviceId);
-        setSyncCustomerId(normalizedSnaps[0].customerId);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu POS Offline.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      apiFetch<Record<string, unknown>[]>('/api/portal/offline/snapshots'),
-      apiFetch<Record<string, unknown>[]>('/api/portal/offline/batches'),
-      apiFetch<ConflictItem[]>('/api/portal/offline/conflicts'),
-    ])
-      .then(([snaps, batchRows, conflictRows]) => {
-        if (!active) return;
-        const normalizedSnaps = snaps.map(normalizeOfflineSnapshot);
-        setSnapshots(normalizedSnaps);
-        setBatches(batchRows.map(normalizeOfflineBatch));
-        setConflicts(conflictRows);
-        if (normalizedSnaps.length > 0) {
-          setSyncSnapshotId(normalizedSnaps[0].snapshotId);
+      if (normalizedSnaps.length > 0) {
+        setSyncSnapshotId((prev) => {
+          if (prev) return prev;
           setSyncDeviceId(normalizedSnaps[0].deviceId);
           setSyncCustomerId(normalizedSnaps[0].customerId);
-        }
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu POS Offline.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+          return normalizedSnaps[0].snapshotId;
+        });
+      }
+      return {
+        snapshots: normalizedSnaps,
+        batches: batchRows.map(normalizeOfflineBatch),
+        conflicts: conflictRows,
+      };
+    },
+    {
+      initialData: { snapshots: [], batches: [], conflicts: [] },
+      fallbackError: 'Không thể tải dữ liệu POS Offline.',
+    },
+  );
+
+  const { snapshots, batches, conflicts } = data;
 
   const handleIssueSnapshot = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,17 +165,13 @@ export default function MerchantOfflinePosPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="space-y-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">POS Offline-First & Đồng bộ Lô</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Cấp Balance Snapshot có chữ ký cho quầy POS/Arcade và đối soát batch giao dịch ngoại tuyến khi có mạng trở lại.
-          </p>
-        </div>
-        <div className="flex justify-end">
-          <RefreshButton onClick={loadAll} loading={loading} disabled={busy} />
-        </div>
-      </div>
+      <PageHeader
+        title="POS Offline-First & Đồng bộ Lô"
+        subtitle="Cấp Balance Snapshot có chữ ký cho quầy POS/Arcade và đối soát batch giao dịch ngoại tuyến khi có mạng trở lại."
+        onRefresh={() => void loadAll()}
+        refreshing={loading}
+        refreshDisabled={busy}
+      />
 
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
@@ -328,17 +315,9 @@ export default function MerchantOfflinePosPage() {
               return (
                 <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 py-1.5 min-w-0">
                   <span className="font-mono break-all min-w-0">{r.operationId} ({r.operationType})</span>
-                  <span
-                    className={`px-2 py-0.5 rounded font-semibold break-words ${
-                      tone === 'success'
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : tone === 'warning'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-red-100 text-red-700'
-                    }`}
-                  >
+                  <StatusBadge tone={offlineStatusTone(tone)} className="rounded px-2 break-words">
                     {r.status}{r.reasonCode ? ` — ${r.reasonCode}` : ''}
-                  </span>
+                  </StatusBadge>
                 </div>
               );
             })}
@@ -346,14 +325,14 @@ export default function MerchantOfflinePosPage() {
         </div>
       )}
 
-      {loading ? (
+      {loading && snapshots.length === 0 && batches.length === 0 ? (
         <div className="text-sm text-slate-500">Đang tải snapshot & lô đồng bộ...</div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="min-w-0 bg-white border border-slate-200 rounded-md p-5">
-            <h2 className="text-base font-semibold text-slate-900 mb-3">Snapshot Đã Cấp ({snapshots.length})</h2>
+            <h2 className="text-base font-semibold text-slate-900 mb-3">Snapshot Đã Cấp ({formatNumber(snapshots.length)})</h2>
             {snapshots.length === 0 ? (
-              <p className="text-sm text-slate-500">Chưa có snapshot nào.</p>
+              <EmptyState title="Chưa có snapshot nào." />
             ) : (
               <div className="space-y-2 text-xs">
                 {snapshots.map((s) => (
@@ -363,7 +342,7 @@ export default function MerchantOfflinePosPage() {
                       <div className="text-slate-600 break-all">{s.customerId} · {s.deviceId} (v{s.version})</div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div>Cap: <strong>{s.offlineSpendCap}</strong> / Bal: {s.spendableBalance}</div>
+                      <div>Cap: <strong>{formatNumber(s.offlineSpendCap)}</strong> / Bal: {formatNumber(s.spendableBalance)}</div>
                       <div className={s.expired ? 'text-red-600' : 'text-emerald-700'}>
                         {s.expired ? 'Đã hết hạn' : 'Còn hiệu lực'}
                       </div>
@@ -376,9 +355,9 @@ export default function MerchantOfflinePosPage() {
 
           <div className="min-w-0 bg-white border border-slate-200 rounded-md p-5 space-y-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-900 mb-2">Lô Đồng bộ Gần đây ({batches.length})</h2>
+              <h2 className="text-base font-semibold text-slate-900 mb-2">Lô Đồng bộ Gần đây ({formatNumber(batches.length)})</h2>
               {batches.length === 0 ? (
-                <p className="text-sm text-slate-500">Chưa có lô đồng bộ nào.</p>
+                <EmptyState title="Chưa có lô đồng bộ nào." />
               ) : (
                 <div className="space-y-2 text-xs">
                   {batches.map((b) => (
@@ -396,9 +375,9 @@ export default function MerchantOfflinePosPage() {
             </div>
 
             <div>
-              <h2 className="text-base font-semibold text-slate-900 mb-2">Xung đột Số dư Offline ({conflicts.length})</h2>
+              <h2 className="text-base font-semibold text-slate-900 mb-2">Xung đột Số dư Offline ({formatNumber(conflicts.length)})</h2>
               {conflicts.length === 0 ? (
-                <p className="text-sm text-slate-500">Không có xung đột số dư nào.</p>
+                <EmptyState title="Không có xung đột số dư nào." />
               ) : (
                 <div className="space-y-2 text-xs">
                   {conflicts.map((c) => (
