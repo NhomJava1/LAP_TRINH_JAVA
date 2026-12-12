@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,6 +25,7 @@ public class TenantService {
     private final TenantRuleRepository tenantRuleRepository;
     private final TenantRuleVersionRepository ruleVersionRepository;
     private final boolean allowLocalWebhookTargets;
+    private final Optional<TenantDowngradeGuard> downgradeGuard;
     private final ConcurrentHashMap<String, Tenant> tenantCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, TenantRule> ruleCache = new ConcurrentHashMap<>();
 
@@ -31,10 +33,12 @@ public class TenantService {
             TenantRepository tenantRepository,
             TenantRuleRepository tenantRuleRepository,
             TenantRuleVersionRepository ruleVersionRepository,
+            Optional<TenantDowngradeGuard> downgradeGuard,
             @Value("${app.security.webhook.allow-local-targets:false}") boolean allowLocalWebhookTargets) {
         this.tenantRepository = tenantRepository;
         this.tenantRuleRepository = tenantRuleRepository;
         this.ruleVersionRepository = ruleVersionRepository;
+        this.downgradeGuard = downgradeGuard;
         this.allowLocalWebhookTargets = allowLocalWebhookTargets;
     }
 
@@ -137,6 +141,13 @@ public class TenantService {
                     "Allowed plans: STARTER, GROWTH, ENTERPRISE");
         }
         Tenant tenant = loadTenantFromDb(tenantId);
+        if ("STARTER".equals(normalized)
+                && ("GROWTH".equalsIgnoreCase(tenant.getSubscriptionPlan())
+                || "ENTERPRISE".equalsIgnoreCase(tenant.getSubscriptionPlan()))
+                && downgradeGuard.map(guard -> guard.hasOnchainAccountsOrSettlements(tenantId)).orElse(false)) {
+            throw new ApiException(HttpStatus.CONFLICT.value(), "ONCHAIN_ACCOUNTS_EXIST",
+                    "Cannot downgrade to STARTER while on-chain accounts or settled transactions exist");
+        }
         tenant.setSubscriptionPlan(normalized);
         Tenant saved = tenantRepository.save(tenant);
         putAfterCommit(tenantCache, saved.getId(), saved);

@@ -1,7 +1,14 @@
 server:
   port: 8080
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,text/html,text/xml,text/plain,text/css,application/javascript,text/csv
 
 spring:
+  threads:
+    virtual:
+      enabled: true
   profiles:
     default: local
   application:
@@ -24,6 +31,12 @@ spring:
     hibernate:
       ddl-auto: update
     show-sql: ${JPA_SHOW_SQL:false}
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
 
   h2:
     console:
@@ -62,9 +75,20 @@ app:
     rate-limit-store: ${RATE_LIMIT_STORE:redis}
   settlement:
     mode: ${SETTLEMENT_MODE:LIVE}
+    plan-gating-enabled: ${SETTLEMENT_PLAN_GATING_ENABLED:true}
     worker-enabled: ${SETTLEMENT_WORKER_ENABLED:true}
     poll-interval-ms: ${SETTLEMENT_POLL_MS:5000}
     max-retries: ${SETTLEMENT_MAX_RETRIES:3}
+  customer:
+    jwt-audience: ${CUSTOMER_JWT_AUDIENCE:octapoint-customer}
+    jwt-ttl-seconds: ${CUSTOMER_JWT_TTL_SECONDS:604800}
+    qr-ttl-seconds: ${CUSTOMER_QR_TTL_SECONDS:60}
+    qr-nonce-store: ${CUSTOMER_QR_NONCE_STORE:redis}
+    otp:
+      expose-in-response: ${CUSTOMER_OTP_EXPOSE:true}
+      ttl-seconds: 300
+      cooldown-seconds: 30
+      max-attempts: 5
   expiry:
     worker-enabled: ${EXPIRY_WORKER_ENABLED:true}
     poll-interval-ms: ${EXPIRY_POLL_MS:60000}
@@ -84,6 +108,9 @@ app:
       starter-price-id: ${STRIPE_PRICE_STARTER:}
       growth-price-id: ${STRIPE_PRICE_GROWTH:}
       enterprise-price-id: ${STRIPE_PRICE_ENTERPRISE:}
+      checkout-timeout-seconds: ${STRIPE_CHECKOUT_TIMEOUT_SECONDS:300}
+      checkout-cleanup-worker-enabled: ${STRIPE_CHECKOUT_CLEANUP_WORKER_ENABLED:true}
+      checkout-cleanup-poll-interval-ms: ${STRIPE_CHECKOUT_CLEANUP_POLL_INTERVAL_MS:30000}
 
 springdoc:
   swagger-ui:

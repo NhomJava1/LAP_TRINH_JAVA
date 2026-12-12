@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ PUBLIC_AUTH_ROUTES = [
     "/login",
     "/register",
     "/onboarding/google",
+    "/c/highlands-demo",
 ]
 
 MERCHANT_ROUTES = [
@@ -38,6 +40,7 @@ MERCHANT_ROUTES = [
     "/merchant/analytics",
     "/merchant/history",
     "/merchant/transactions",
+    "/merchant/rewards",
     "/merchant/api-keys",
     "/merchant/rule-config",
     "/merchant/campaigns",
@@ -70,6 +73,7 @@ REPRESENTATIVE_SCREENSHOT_ROUTES = {
     "/merchant",
     "/merchant/analytics",
     "/merchant/history",
+    "/merchant/rewards",
     "/merchant/api-keys",
     "/merchant/rule-config",
     "/merchant/campaigns",
@@ -555,6 +559,150 @@ def build_mock_payloads(cfg: MockConfig) -> dict[str, Any]:
             "ruleVersion": 4,
             "updatedAt": "2026-12-08T09:30:00Z",
         },
+        "/api/portal/branding": {
+            "tenantId": "tenant_01HZX9ABCD123456",
+            "name": "Highlands Coffee Demo",
+            "slug": "highlands-demo",
+            "brandColor": "#087f70",
+            "logoUrl": "",
+            "publicUrl": "/c/highlands-demo",
+        },
+        "/api/portal/rewards": [
+            {
+                "id": "rew_01JXYZ_ESPRESSO",
+                "tenantId": "tenant_01HZX9ABCD123456",
+                "title": "Ly Phin Sữa Đá Miễn Phí",
+                "description": "Đổi ngay tại quầy hoặc mang đi, áp dụng mọi kích cỡ M.",
+                "pointsCost": 150,
+                "imageUrl": None,
+                "stockTotal": 50,
+                "stockRemaining": 24,
+                "voucherExpiryDays": 30,
+                "active": True,
+                "createdAt": "2026-12-01T08:00:00Z",
+                "updatedAt": "2026-12-09T09:00:00Z",
+            },
+            {
+                "id": "rew_02JXYZ_CAKE",
+                "tenantId": "tenant_01HZX9ABCD123456",
+                "title": "Bánh Mousse Matcha",
+                "description": "Áp dụng tại toàn bộ chi nhánh khu vực TP.HCM.",
+                "pointsCost": 300,
+                "imageUrl": None,
+                "stockTotal": 20,
+                "stockRemaining": 8,
+                "voucherExpiryDays": 14,
+                "active": True,
+                "createdAt": "2026-12-03T10:00:00Z",
+                "updatedAt": "2026-12-09T09:00:00Z",
+            },
+        ],
+        "/api/public/c/highlands-demo": {
+            "tenant": {
+                "id": "tenant_01HZX9ABCD123456",
+                "name": "Highlands Coffee Demo",
+                "slug": "highlands-demo",
+                "brandColor": "#087f70",
+                "logoUrl": None,
+            },
+            "rules": {
+                "earnVndPerPoint": 1000,
+                "redeemValueVndPerPoint": 100,
+                "pointExpiryDays": 365,
+                "silverThresholdPoints": 500,
+                "goldThresholdPoints": 2000,
+                "silverMultiplier": 1.2,
+                "goldMultiplier": 1.5,
+            },
+            "rewards": [
+                {
+                    "id": "rew_01JXYZ_ESPRESSO",
+                    "tenantId": "tenant_01HZX9ABCD123456",
+                    "title": "Ly Phin Sữa Đá Miễn Phí",
+                    "description": "Đổi ngay tại quầy hoặc mang đi.",
+                    "pointsCost": 150,
+                    "imageUrl": None,
+                    "stockTotal": 50,
+                    "stockRemaining": 24,
+                    "voucherExpiryDays": 30,
+                    "active": True,
+                    "createdAt": "2026-12-01T08:00:00Z",
+                    "updatedAt": "2026-12-09T09:00:00Z",
+                }
+            ],
+        },
+        "/api/customer/wallet": {
+            "customer": {
+                "accountId": "cacc_demo_01",
+                "customerId": "+84901234567",
+                "phone": "+84901234567",
+                "displayName": "Minh Nguyễn",
+            },
+            "tenant": {
+                "id": "tenant_01HZX9ABCD123456",
+                "name": "Highlands Coffee Demo",
+                "slug": "highlands-demo",
+                "brandColor": "#087f70",
+                "logoUrl": None,
+            },
+            "balance": 650,
+            "spendableBalance": 650,
+            "lifetimeEarnedPoints": 850,
+            "tier": "SILVER",
+            "nextTier": "GOLD",
+            "pointsToNextTier": 1150,
+            "progressPercent": 23,
+            "rules": {
+                "earnVndPerPoint": 1000,
+                "redeemValueVndPerPoint": 100,
+                "pointExpiryDays": 365,
+                "silverThresholdPoints": 500,
+                "goldThresholdPoints": 2000,
+                "silverMultiplier": 1.2,
+                "goldMultiplier": 1.5,
+            },
+        },
+        "/api/customer/rewards": [
+            {
+                "id": "rew_01JXYZ_ESPRESSO",
+                "tenantId": "tenant_01HZX9ABCD123456",
+                "title": "Ly Phin Sữa Đá Miễn Phí",
+                "description": "Đổi ngay tại quầy hoặc mang đi.",
+                "pointsCost": 150,
+                "imageUrl": None,
+                "stockTotal": 50,
+                "stockRemaining": 24,
+                "voucherExpiryDays": 30,
+                "active": True,
+                "createdAt": "2026-12-01T08:00:00Z",
+                "updatedAt": "2026-12-09T09:00:00Z",
+            }
+        ],
+        "/api/customer/vouchers": [
+            {
+                "id": "vch_demo_01",
+                "rewardId": "rew_01JXYZ_ESPRESSO",
+                "rewardTitle": "Ly Phin Sữa Đá Miễn Phí",
+                "code": "OP-DEMO-9088",
+                "pointsSpent": 150,
+                "status": "ACTIVE",
+                "expiresAt": "2027-01-15T23:59:59Z",
+                "redeemedAt": None,
+                "createdAt": "2026-12-09T10:00:00Z",
+            }
+        ],
+        "/api/customer/transactions": [
+            {
+                "transactionId": "tx_demo_cust_1",
+                "type": "ISSUE",
+                "points": 150,
+                "amountVnd": 150000,
+                "orderId": "ORD-DEMO-01",
+                "appliedTier": "SILVER",
+                "expiresAt": "2027-12-09T23:59:59Z",
+                "createdAt": "2026-12-09T10:00:00Z",
+            }
+        ],
         "/api/portal/rules/versions": [
             {"id": "rv_4", "ruleVersion": 4, "earnVndPerPoint": 1000, "redeemValueVndPerPoint": 100, "pointExpiryDays": 365, "autoHoldEnabled": True, "changedBy": "owner@highlands-demo.vn", "createdAt": "2026-12-08T09:30:00Z"},
             {"id": "rv_3", "ruleVersion": 3, "earnVndPerPoint": 1000, "redeemValueVndPerPoint": 80, "pointExpiryDays": 180, "autoHoldEnabled": False, "changedBy": "owner@highlands-demo.vn", "createdAt": "2026-11-15T14:20:00Z"},
@@ -1019,6 +1167,18 @@ def install_api_routes(context: BrowserContext, cfg: MockConfig) -> None:
             )
             return
 
+        if path == "/api/customer/qr-token" and method == "POST":
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({
+                    "qrToken": "OPQR1.bW9ja19wYXlsb2Fk.bW9ja19zaWc",
+                    "expiresAt": "2027-01-01T00:01:00Z",
+                    "ttlSeconds": 60,
+                }),
+            )
+            return
+
         if path in payloads:
             route.fulfill(
                 status=200,
@@ -1030,7 +1190,7 @@ def install_api_routes(context: BrowserContext, cfg: MockConfig) -> None:
         # Default fallback for any auxiliary POST/PUT/PATCH/GET endpoint
         route.fulfill(status=200, content_type="application/json", body=json.dumps({}))
 
-    context.route("http://localhost:8080/api/**", handle_route)
+    context.route("**/api/**", handle_route)
 
 
 AUDIT_JS = """
@@ -1228,6 +1388,8 @@ AUDIT_JS = """
       if (r.width <= 0.5 || r.height <= 0.5) return false;
       // Exclude desktop admin sidebar (which sits in its own 240px/258px rail outside .portal-workspace)
       if (el.classList.contains('portal-sidebar') && vw >= 1024) return false;
+      // Exclude transient dismissible toast overlay
+      if (el.closest('[data-toast-viewport="true"]')) return false;
       return true;
     });
 
@@ -1324,8 +1486,8 @@ def wait_for_page_ready(page: Page) -> None:
         )
         if not busy:
             break
-        page.wait_for_timeout(120)
-    page.wait_for_timeout(200)
+        page.wait_for_timeout(60)
+    page.wait_for_timeout(60)
 
 
 def slugify(name: str) -> str:
@@ -1335,18 +1497,18 @@ def slugify(name: str) -> str:
 
 def run_dom_audit(page: Page, skip_fixed_occlusion: bool = False) -> tuple[list[str], dict[str, Any]]:
     page.evaluate("window.scrollTo(0, 0)")
-    page.wait_for_timeout(80)
+    page.wait_for_timeout(40)
     top_res = page.evaluate(AUDIT_JS, {"skipFixedOcclusion": skip_fixed_occlusion})
 
     max_y = page.evaluate("Math.max(0, document.documentElement.scrollHeight - window.innerHeight)")
     bottom_issues: list[str] = []
     if max_y > 10:
         page.evaluate(f"window.scrollTo(0, {int(max_y)})")
-        page.wait_for_timeout(100)
+        page.wait_for_timeout(50)
         bot_res = page.evaluate(AUDIT_JS, {"skipFixedOcclusion": skip_fixed_occlusion})
         bottom_issues = [f"[scrolled_bottom] {item}" for item in bot_res["issues"]]
         page.evaluate("window.scrollTo(0, 0)")
-        page.wait_for_timeout(60)
+        page.wait_for_timeout(30)
 
     # Deduplicate while preserving order
     combined = list(dict.fromkeys([*top_res["issues"], *bottom_issues]))
@@ -1402,6 +1564,83 @@ def create_context(
     return context, page, page_errors
 
 
+def verify_viewport_routes(
+    browser: Browser,
+    vw: int,
+    vh: int,
+    base_url: str,
+    screenshots_dir: Path | None,
+    capture_all: bool,
+) -> list[CheckResult]:
+    results: list[CheckResult] = []
+    cfg = MockConfig()
+    groups: list[tuple[str, list[str], dict[str, Any] | None]] = [
+        ("public_auth", PUBLIC_AUTH_ROUTES, None),
+        ("merchant", MERCHANT_ROUTES, MERCHANT_AUTH_STATE),
+        ("admin", ADMIN_ROUTES, ADMIN_AUTH_STATE),
+    ]
+
+    for _, routes, auth_state in groups:
+        shared_ctx: BrowserContext | None = None
+        shared_page: Page | None = None
+        shared_errors: list[str] = []
+        try:
+            for route in routes:
+                if route == "/onboarding/google":
+                    ctx, page, page_errors = create_context(
+                        browser, vw, vh, cfg, auth_state=auth_state, onboarding_state=GOOGLE_ONBOARDING_STATE
+                    )
+                    try:
+                        page.goto(f"{base_url}{route}", wait_until="domcontentloaded", timeout=20_000)
+                        wait_for_page_ready(page)
+                        issues, metrics = run_dom_audit(page)
+                        if page_errors:
+                            issues.extend([f"pageerror: {e}" for e in page_errors])
+                        passed = len(issues) == 0
+                        results.append(CheckResult(name=f"route:{route}", viewport=f"{vw}x{vh}", passed=passed, issues=issues, metrics=metrics))
+                        if screenshots_dir is not None:
+                            if capture_all or route in REPRESENTATIVE_SCREENSHOT_ROUTES:
+                                save_screenshot(page, screenshots_dir, route, vw, vh, full_page=False)
+                                save_screenshot(page, screenshots_dir, route, vw, vh, full_page=True)
+                            if not passed:
+                                save_screenshot(page, screenshots_dir / "failures", route, vw, vh, full_page=True)
+                    except Exception as exc:
+                        results.append(CheckResult(name=f"route:{route}", viewport=f"{vw}x{vh}", passed=False, issues=[f"exception: {exc}"]))
+                    finally:
+                        ctx.close()
+                    continue
+
+                if shared_ctx is None or shared_page is None:
+                    shared_ctx, shared_page, shared_errors = create_context(browser, vw, vh, cfg, auth_state=auth_state)
+                shared_errors.clear()
+                try:
+                    shared_page.goto(f"{base_url}{route}", wait_until="domcontentloaded", timeout=20_000)
+                    wait_for_page_ready(shared_page)
+                    issues, metrics = run_dom_audit(shared_page)
+                    if shared_errors:
+                        issues.extend([f"pageerror: {e}" for e in shared_errors])
+
+                    passed = len(issues) == 0
+                    results.append(CheckResult(name=f"route:{route}", viewport=f"{vw}x{vh}", passed=passed, issues=issues, metrics=metrics))
+
+                    if screenshots_dir is not None:
+                        if capture_all or route in REPRESENTATIVE_SCREENSHOT_ROUTES:
+                            save_screenshot(shared_page, screenshots_dir, route, vw, vh, full_page=False)
+                            save_screenshot(shared_page, screenshots_dir, route, vw, vh, full_page=True)
+                        if not passed:
+                            save_screenshot(shared_page, screenshots_dir / "failures", route, vw, vh, full_page=True)
+                except Exception as exc:
+                    results.append(CheckResult(name=f"route:{route}", viewport=f"{vw}x{vh}", passed=False, issues=[f"exception: {exc}"]))
+                    shared_ctx.close()
+                    shared_ctx = None
+                    shared_page = None
+        finally:
+            if shared_ctx is not None:
+                shared_ctx.close()
+
+    return results
+
+
 def verify_all_routes(
     browser: Browser,
     base_url: str,
@@ -1409,41 +1648,8 @@ def verify_all_routes(
     capture_all: bool,
 ) -> list[CheckResult]:
     results: list[CheckResult] = []
-    cfg = MockConfig()
-
     for vw, vh in VIEWPORTS:
-        # Group by auth persona so contexts reuse cleanly per viewport
-        groups: list[tuple[str, list[str], dict[str, Any] | None, dict[str, Any] | None]] = [
-            ("public_auth", PUBLIC_AUTH_ROUTES, None, None),
-            ("merchant", MERCHANT_ROUTES, MERCHANT_AUTH_STATE, None),
-            ("admin", ADMIN_ROUTES, ADMIN_AUTH_STATE, None),
-        ]
-
-        for group_name, routes, auth_state, _ in groups:
-            for route in routes:
-                onboarding = GOOGLE_ONBOARDING_STATE if route == "/onboarding/google" else None
-                ctx, page, page_errors = create_context(browser, vw, vh, cfg, auth_state=auth_state, onboarding_state=onboarding)
-                try:
-                    page.goto(f"{base_url}{route}", wait_until="domcontentloaded", timeout=20_000)
-                    wait_for_page_ready(page)
-                    issues, metrics = run_dom_audit(page)
-                    if page_errors:
-                        issues.extend([f"pageerror: {e}" for e in page_errors])
-
-                    passed = len(issues) == 0
-                    results.append(CheckResult(name=f"route:{route}", viewport=f"{vw}x{vh}", passed=passed, issues=issues, metrics=metrics))
-
-                    if screenshots_dir is not None:
-                        if capture_all or route in REPRESENTATIVE_SCREENSHOT_ROUTES:
-                            save_screenshot(page, screenshots_dir, route, vw, vh, full_page=False)
-                            save_screenshot(page, screenshots_dir, route, vw, vh, full_page=True)
-                        if not passed:
-                            save_screenshot(page, screenshots_dir / "failures", route, vw, vh, full_page=True)
-                except Exception as exc:
-                    results.append(CheckResult(name=f"route:{route}", viewport=f"{vw}x{vh}", passed=False, issues=[f"exception: {exc}"]))
-                finally:
-                    ctx.close()
-
+        results.extend(verify_viewport_routes(browser, vw, vh, base_url, screenshots_dir, capture_all))
     return results
 
 
@@ -1462,6 +1668,16 @@ def verify_interactive_and_conditional_states(
         try:
             page.goto(f"{base_url}/merchant/history", wait_until="domcontentloaded", timeout=20_000)
             wait_for_page_ready(page)
+
+            if vw >= 1024:
+                sidebar = page.locator(".merchant-portal .portal-sidebar")
+                menu_btn = page.locator(".merchant-portal button.topbar-menu-btn")
+                if not sidebar.is_visible():
+                    issues.append("merchant_sidebar_not_visible_on_desktop")
+                if menu_btn.is_visible():
+                    issues.append("merchant_menu_button_visible_on_desktop")
+                results.append(CheckResult(name="interactive:merchant_desktop_sidebar", viewport=f"{vw}x{vh}", passed=len(issues) == 0, issues=issues))
+                continue
 
             menu_btn = page.locator("button.topbar-menu-btn")
             menu = page.locator("#portal-nav-menu")
@@ -1744,10 +1960,10 @@ def verify_interactive_and_conditional_states(
         try:
             page.goto(f"{base_url}/merchant/transactions", wait_until="domcontentloaded", timeout=20_000)
             wait_for_page_ready(page)
-            page.fill('input[placeholder="CUST-001"]', "CUST-VIP-LONG-IDENTIFIER-2026-0001")
-            page.fill('input[placeholder="ORD-2026-001"]', "ORD-HELD-2026-888")
+            page.fill('input[placeholder="VD: 0901234567 hoặc CUST-001"]', "CUST-VIP-LONG-IDENTIFIER-2026-0001")
+            page.fill('#tx-order-id', "ORD-HELD-2026-888")
             page.fill('input[type="number"]', "9000000")
-            page.click('button[type="submit"]')
+            page.click('button[type="submit"]:has-text("Cấp điểm")')
             page.wait_for_selector("text=HELD", timeout=5_000)
             audit_issues, _ = run_dom_audit(page)
             issues.extend(audit_issues)
@@ -1756,10 +1972,10 @@ def verify_interactive_and_conditional_states(
 
             # Now test pending idempotency banner via 500 error
             cfg.tx_mode = "error_500"
-            page.fill('input[placeholder="CUST-001"]', "CUST-VIP-LONG-IDENTIFIER-2026-0001")
-            page.fill('input[placeholder="ORD-2026-001"]', "ORD-PENDING-2026-999")
+            page.fill('input[placeholder="VD: 0901234567 hoặc CUST-001"]', "CUST-VIP-LONG-IDENTIFIER-2026-0001")
+            page.fill('#tx-order-id', "ORD-PENDING-2026-999")
             page.fill('input[type="number"]', "150000")
-            page.click('button[type="submit"]')
+            page.click('button[type="submit"]:has-text("Cấp điểm")')
             page.wait_for_selector("text=Yêu cầu trước chưa xác nhận được kết quả", timeout=5_000)
             audit_issues2, _ = run_dom_audit(page)
             issues.extend(audit_issues2)
@@ -1915,6 +2131,130 @@ def verify_interactive_and_conditional_states(
             finally:
                 ctx.close()
 
+    # 11. Interactive: Authenticated Customer PWA (/c/highlands-demo) at mobile & desktop
+    for vw, vh in [(375, 812), (1440, 900)]:
+        cfg = MockConfig()
+        ctx, page, page_errors = create_context(browser, vw, vh, cfg, auth_state=None)
+        customer_session = {
+            "token": "mock-customer-jwt",
+            "customer": {
+                "accountId": "cacc_demo_01",
+                "customerId": "+84901234567",
+                "phone": "+84901234567",
+                "displayName": "Minh Nguyễn",
+            },
+        }
+        ctx.add_init_script(
+            f"window.localStorage.setItem('octapoint.customer.session.highlands-demo', {json.dumps(json.dumps(customer_session))});"
+        )
+        issues = []
+        try:
+            page.goto(f"{base_url}/c/highlands-demo", wait_until="domcontentloaded", timeout=20_000)
+            wait_for_page_ready(page)
+            page.wait_for_selector("text=Highlands Coffee Demo", timeout=5_000)
+            audit_issues, _ = run_dom_audit(page)
+            issues.extend(audit_issues)
+            if page_errors:
+                issues.extend([f"pageerror: {e}" for e in page_errors])
+            results.append(CheckResult(name="interactive:customer_pwa_authenticated", viewport=f"{vw}x{vh}", passed=len(issues) == 0, issues=issues))
+        except Exception as exc:
+            issues.append(f"exception: {exc}")
+            results.append(CheckResult(name="interactive:customer_pwa_authenticated", viewport=f"{vw}x{vh}", passed=False, issues=issues))
+        finally:
+            ctx.close()
+
+    # 12. Interactive: Mobile heads-up floating toast on /merchant/rewards when scrolled down
+    cfg = MockConfig()
+    ctx, page, page_errors = create_context(browser, 375, 812, cfg, auth_state=MERCHANT_AUTH_STATE)
+    issues = []
+    try:
+        page.goto(f"{base_url}/merchant/rewards", wait_until="domcontentloaded", timeout=20_000)
+        wait_for_page_ready(page)
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        page.wait_for_timeout(120)
+        page.click('button:has-text("Xác nhận đổi")')
+        toast_item = page.locator('[data-toast-item="true"]').first
+        toast_item.wait_for(state="visible", timeout=5_000)
+        toast_box = page.evaluate(
+            """() => {
+              const el = document.querySelector('[data-toast-item="true"]');
+              if (!el) return { ok: false, reason: 'missing_toast_item' };
+              const r = el.getBoundingClientRect();
+              const docEl = document.documentElement;
+              if (r.top < 56 || r.left < 8 || r.right > window.innerWidth - 8) {
+                return { ok: false, reason: `toast_bounds_invalid: top=${r.top.toFixed(1)} left=${r.left.toFixed(1)} right=${r.right.toFixed(1)}` };
+              }
+              if (docEl.scrollWidth > docEl.clientWidth + 1) {
+                return { ok: false, reason: `toast_caused_overflow_x: ${docEl.scrollWidth}>${docEl.clientWidth}` };
+              }
+              return { ok: true };
+            }"""
+        )
+        if not toast_box.get("ok"):
+            issues.append(str(toast_box.get("reason")))
+        page.locator('[data-toast-item="true"] button[aria-label="Đóng thông báo"]').first.click()
+        page.wait_for_timeout(150)
+        if page.locator('[data-toast-item="true"]').count() != 0:
+            issues.append("toast_did_not_dismiss_on_click")
+        if page_errors:
+            issues.extend([f"pageerror: {e}" for e in page_errors])
+        results.append(CheckResult(name="interactive:mobile_toast_feedback", viewport="375x812", passed=len(issues) == 0, issues=issues))
+    except Exception as exc:
+        issues.append(f"exception: {exc}")
+        results.append(CheckResult(name="interactive:mobile_toast_feedback", viewport="375x812", passed=False, issues=issues))
+    finally:
+        ctx.close()
+
+    # 13. Interactive: Bottom-right refresh button below main header on both mobile & desktop
+    for vw, vh in [(375, 812), (1440, 900)]:
+        for route, auth in [
+            ("/admin/tenants", ADMIN_AUTH_STATE),
+            ("/admin/billing", ADMIN_AUTH_STATE),
+            ("/merchant/billing", MERCHANT_AUTH_STATE),
+            ("/merchant/history", MERCHANT_AUTH_STATE),
+        ]:
+            cfg = MockConfig()
+            ctx, page, page_errors = create_context(browser, vw, vh, cfg, auth_state=auth)
+            issues = []
+            try:
+                page.goto(f"{base_url}{route}", wait_until="domcontentloaded", timeout=20_000)
+                wait_for_page_ready(page)
+                check = page.evaluate(
+                    """() => {
+                      const btn = document.querySelector('[data-refresh-button="true"]');
+                      const h1 = document.querySelector('.portal-main h1');
+                      if (!btn || !h1) return { ok: false, reason: 'missing_refresh_or_h1' };
+                      const s = getComputedStyle(btn);
+                      if (s.display === 'none' || s.position === 'fixed') {
+                        return { ok: false, reason: `invalid_refresh_style: display=${s.display} pos=${s.position}` };
+                      }
+                      const r = btn.getBoundingClientRect();
+                      const hr = h1.getBoundingClientRect();
+                      if (r.height < 38) {
+                        return { ok: false, reason: `refresh_too_short: ${r.height.toFixed(1)}` };
+                      }
+                      if (r.left <= window.innerWidth / 2 || r.right > window.innerWidth - 8) {
+                        return { ok: false, reason: `refresh_not_bottom_right: left=${r.left.toFixed(1)} right=${r.right.toFixed(1)} vw=${window.innerWidth}` };
+                      }
+                      if (r.top < hr.bottom - 4) {
+                        return { ok: false, reason: `refresh_not_below_h1: btnTop=${r.top.toFixed(1)} h1Bottom=${hr.bottom.toFixed(1)}` };
+                      }
+                      return { ok: true };
+                    }"""
+                )
+                if not check.get("ok"):
+                    issues.append(str(check.get("reason")))
+                page.locator('[data-refresh-button="true"]').click()
+                page.wait_for_timeout(120)
+                if page_errors:
+                    issues.extend([f"pageerror: {e}" for e in page_errors])
+                results.append(CheckResult(name=f"interactive:bottom_right_header_refresh_button:{route}", viewport=f"{vw}x{vh}", passed=len(issues) == 0, issues=issues))
+            except Exception as exc:
+                issues.append(f"exception: {exc}")
+                results.append(CheckResult(name=f"interactive:bottom_right_header_refresh_button:{route}", viewport=f"{vw}x{vh}", passed=False, issues=issues))
+            finally:
+                ctx.close()
+
     return results
 
 
@@ -1977,8 +2317,27 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--screenshots-dir", default=None, help="Optional directory to store verification screenshots.")
     parser.add_argument("--capture-all", action="store_true", help="Capture screenshots for all 26 routes × 4 viewports (default: representative routes + failures).")
     parser.add_argument("--json-out", default=None, help="Optional path to write full JSON results.")
+    parser.add_argument("--workers", type=int, default=5, help="Parallel Playwright worker threads (default: 5; 1 disables parallelism).")
     parser.add_argument("--headed", action="store_true", help="Launch Chromium in headed mode.")
     return parser.parse_args()
+
+
+def _run_viewport_worker(vw: int, vh: int, base_url: str, screenshots_dir: Path | None, capture_all: bool, headed: bool) -> list[CheckResult]:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=not headed)
+        try:
+            return verify_viewport_routes(browser, vw, vh, base_url, screenshots_dir, capture_all)
+        finally:
+            browser.close()
+
+
+def _run_interactive_worker(base_url: str, screenshots_dir: Path | None, headed: bool) -> list[CheckResult]:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=not headed)
+        try:
+            return verify_interactive_and_conditional_states(browser, base_url, screenshots_dir)
+        finally:
+            browser.close()
 
 
 def main() -> int:
@@ -1986,18 +2345,31 @@ def main() -> int:
     screenshots_dir = Path(args.screenshots_dir) if args.screenshots_dir else None
     server_proc: subprocess.Popen[str] | None = None
     base_url = args.base_url.rstrip("/") if args.base_url else f"http://127.0.0.1:{args.port}"
+    workers = max(1, int(args.workers))
 
     try:
         if not args.base_url:
             server_proc = start_next_server(args.port)
 
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=not args.headed)
-            try:
-                route_results = verify_all_routes(browser, base_url, screenshots_dir, args.capture_all)
-                interactive_results = verify_interactive_and_conditional_states(browser, base_url, screenshots_dir)
-            finally:
-                browser.close()
+        if workers == 1 or args.headed:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(headless=not args.headed)
+                try:
+                    route_results = verify_all_routes(browser, base_url, screenshots_dir, args.capture_all)
+                    interactive_results = verify_interactive_and_conditional_states(browser, base_url, screenshots_dir)
+                finally:
+                    browser.close()
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                vp_futures = [
+                    pool.submit(_run_viewport_worker, vw, vh, base_url, screenshots_dir, args.capture_all, False)
+                    for vw, vh in VIEWPORTS
+                ]
+                interactive_future = pool.submit(_run_interactive_worker, base_url, screenshots_dir, False)
+                route_results = []
+                for f in vp_futures:
+                    route_results.extend(f.result())
+                interactive_results = interactive_future.result()
 
         all_results = route_results + interactive_results
         passed = sum(1 for r in all_results if r.passed)

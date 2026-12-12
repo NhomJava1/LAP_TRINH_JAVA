@@ -1,11 +1,22 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { ApiError, apiFetch } from '@/lib/api';
 import { formatCurrencyMinor, formatUtcTimestamp, formatVnd } from '@/lib/formatters.mjs';
-import { billingModeLabel, checkoutUrlFor, classifyInvoiceStatus, isPlanSelectable, planChangeState, planPlanChangeRequest } from '@/features/billing/contracts.mjs';
+import {
+  billingModeLabel,
+  checkoutUrlFor,
+  classifyInvoiceStatus,
+  formatCountdownSeconds,
+  isPlanSelectable,
+  planChangeState,
+  planPlanChangeRequest,
+  remainingCheckoutSeconds,
+} from '@/features/billing/contracts.mjs';
 import { isDefinitiveRejection } from '@/features/credits/pendingOperation.mjs';
 import { useAuthStore } from '@/store/autoStore';
 
@@ -50,6 +61,8 @@ type BillingResponse = {
     pendingPlan: Plan | null;
     checkoutSessionId: string | null;
     checkoutUrl: string | null;
+    checkoutExpiresAt?: string | null;
+    checkoutTimeoutSeconds?: number | null;
     currentPeriodStart: string | null;
     currentPeriodEnd: string | null;
     cancelAtPeriodEnd: boolean;
@@ -64,6 +77,7 @@ type PlanChangeResponse = {
   status: string;
   checkoutSessionId: string | null;
   checkoutUrl: string | null;
+  checkoutExpiresAt?: string | null;
   changed: boolean;
 };
 
@@ -89,24 +103,62 @@ function MerchantBillingContent() {
   const [message, setMessage] = useState<string | null>(null);
   const [checkoutLink, setCheckoutLink] = useState<string | null>(null);
   const [lastPlanRequest, setLastPlanRequest] = useState<{ plan: Plan; idempotencyKey: string } | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const expiredSessionRef = useRef<string | null>(null);
 
-  const loadBilling = async () => {
+  const loadBilling = useCallback(async () => {
     setError(null);
     try {
-      setBilling(await apiFetch<BillingResponse>('/api/portal/billing'));
+      const data = await apiFetch<BillingResponse>('/api/portal/billing');
+      setBilling(data);
+      setNowMs(Date.now());
+      if (data.stripeBilling?.subscriptionStatus !== 'CHECKOUT_PENDING') {
+        setCheckoutLink(null);
+        setLastPlanRequest(null);
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Không thể tải thông tin thanh toán.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void loadBilling();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [loadBilling]);
+
+  const activePendingSessionId = billing?.stripeBilling?.subscriptionStatus === 'CHECKOUT_PENDING'
+    ? billing.stripeBilling.checkoutSessionId
+    : null;
+  const activeCheckoutExpiresAt = billing?.stripeBilling?.subscriptionStatus === 'CHECKOUT_PENDING'
+    ? billing.stripeBilling.checkoutExpiresAt ?? null
+    : null;
+
+  useEffect(() => {
+    if (!activeCheckoutExpiresAt) return;
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [activeCheckoutExpiresAt]);
+
+  const remainingSeconds = remainingCheckoutSeconds(activeCheckoutExpiresAt, nowMs);
+
+  useEffect(() => {
+    if (!activePendingSessionId || remainingSeconds !== 0) return;
+    if (expiredSessionRef.current === activePendingSessionId) return;
+    expiredSessionRef.current = activePendingSessionId;
+    const timer = window.setTimeout(() => {
+      setCheckoutLink(null);
+      setLastPlanRequest(null);
+      setMessage('Phiên thanh toán trước đã hết hạn sau 5 phút và được tự động hủy. Bạn có thể chọn gói mới.');
+      void loadBilling();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [activePendingSessionId, remainingSeconds, loadBilling]);
 
   const changePlan = async (plan: Plan) => {
     const subStatus = billing?.stripeBilling?.subscriptionStatus ?? null;
@@ -141,7 +193,12 @@ function MerchantBillingContent() {
           setError('Core trả về địa chỉ Checkout không hợp lệ; không mở liên kết.');
         } else {
           setCheckoutLink(url);
-          setMessage('Checkout đã được tạo. Trạng thái thuê bao chỉ đổi sau khi Stripe xác nhận qua webhook.');
+          const opened = window.open(url, '_blank', 'noopener,noreferrer');
+          setMessage(
+            opened
+              ? 'Đã mở trang thanh toán Stripe Checkout trong tab mới. Trạng thái gói sẽ cập nhật sau khi Stripe xác nhận qua webhook.'
+              : 'Checkout đã được tạo nhưng trình duyệt chặn tự mở tab mới. Hãy bấm nút "Thanh toán trên Stripe Checkout" bên dưới để tiếp tục.',
+          );
         }
       } else if (state.kind === 'changed') {
         setMessage(`Yêu cầu đổi sang gói ${response.plan} đã được Core ghi nhận.`);
@@ -155,9 +212,12 @@ function MerchantBillingContent() {
         setLastPlanRequest(null);
       }
       const detail = requestError instanceof ApiError && requestError.status === 409
-        ? 'Yêu cầu thanh toán trước đó đang chờ xử lý. Hãy tiếp tục Checkout hoặc tải lại trạng thái.'
+        ? 'Yêu cầu thanh toán trước đó đang chờ xử lý. Hãy tiếp tục Checkout hoặc chờ phiên tự động hủy sau 5 phút nếu không thanh toán.'
         : requestError instanceof Error ? requestError.message : 'Đổi gói thất bại.';
       setError(detail);
+      if (status === 409) {
+        void loadBilling();
+      }
     } finally {
       setBusy(false);
     }
@@ -173,22 +233,20 @@ function MerchantBillingContent() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <div className="space-y-3">
+        <div className="min-w-0">
           <p className="text-sm font-medium text-teal-700">Merchant Portal</p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">Gói dịch vụ &amp; thanh toán</h1>
           <p className="mt-2 text-sm text-slate-600">Phí tạm tính và trạng thái Stripe được hiển thị tách biệt; chỉ webhook từ Core xác nhận entitlement.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void loadBilling()}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60"
-          >
-            Làm mới trạng thái
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link href="/merchant/settings" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50">Quay lại cài đặt</Link>
+          <RefreshButton
+            onClick={() => void loadBilling()}
+            disabled={busy}
+            label="Làm mới trạng thái"
+            className="sm:px-4 sm:py-2"
+          />
         </div>
       </div>
 
@@ -202,20 +260,61 @@ function MerchantBillingContent() {
           Phiên Stripe Checkout đã bị hủy hoặc chưa hoàn tất thanh toán.
         </div>
       )}
-      {message && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{message}</div>}
-      {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>}
+      <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Gói hiện tại: {billing.plan}</h2>
             <p className="mt-1 text-sm text-slate-600">{billingModeLabel(billing.billingMode)} · Kỳ {billing.invoicePeriod}</p>
-            <p className="mt-1 text-xs text-slate-500">Trạng thái thuê bao: {stripe?.subscriptionStatus ?? 'Chưa đăng ký'}</p>
+            <p className="mt-1 text-xs text-slate-500">
+              Trạng thái thuê bao:{' '}
+              {stripe?.subscriptionStatus === 'ADMIN_GRANTED'
+                ? 'Được Admin cấp trực tiếp'
+                : (stripe?.subscriptionStatus ?? 'Chưa đăng ký')}
+            </p>
           </div>
           {stripe?.pendingPlan && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">Đang chờ: {stripe.pendingPlan}</span>}
         </div>
         {!providerAvailable && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Stripe chưa được cấu hình ở Core. Không thể tạo Checkout hay giả lập trạng thái đã thanh toán.</p>}
-        {checkoutUrl && <a href={checkoutUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Tiếp tục Checkout</a>}
+        {checkoutUrl && (
+          <div className="mt-4 min-w-0 rounded-xl border border-teal-300 bg-teal-50/80 p-4">
+            <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-semibold text-teal-950">
+                  Phiên thanh toán Stripe Checkout đang chờ hoàn tất{stripe?.pendingPlan ? ` (${stripe.pendingPlan})` : ''}
+                </p>
+                {stripe?.checkoutSessionId && (
+                  <p className="break-all font-mono text-xs text-teal-800">
+                    Session: {stripe.checkoutSessionId}
+                  </p>
+                )}
+                {remainingSeconds !== null && (
+                  <p className="text-xs font-medium text-teal-900">
+                    Tự động hủy nếu chưa thanh toán sau <span className="font-mono font-semibold">{formatCountdownSeconds(remainingSeconds)}</span>
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={checkoutUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+                >
+                  Thanh toán trên Stripe Checkout
+                </a>
+                <a
+                  href={checkoutUrl}
+                  className="inline-flex rounded-lg border border-teal-700 bg-white px-3 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-50"
+                >
+                  Mở ngay trong tab này
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
           {plans.map((plan) => {

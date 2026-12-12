@@ -53,7 +53,7 @@ public class CustomerChainAccountService {
         List<OutboxEvent> settledEvents = outboxEventRepository
                 .findByTenantIdAndCustomerIdAndStatusOrderByChainSeqAsc(
                         customer.getTenantId(), customer.getExternalCustomerId(), "SETTLED");
-        BigInteger balance = BigInteger.ZERO;
+        BigInteger balance = BigInteger.valueOf(customer.getOnchainBaselinePoints());
         long nextSequence = 0L;
 
         for (OutboxEvent event : settledEvents) {

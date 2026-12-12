@@ -2,9 +2,14 @@
 
 import Link from 'next/link';
 import { FormEvent, useState } from 'react';
+import { Camera } from 'lucide-react';
+import { QrScannerModal } from '@/components/QrScannerModal';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { extractOpqrToken } from '@/features/rewards/contracts.mjs';
 import { ApiError, apiFetch } from '@/lib/api';
 import { isDefinitiveRejection, planSubmission } from '@/features/credits/pendingOperation.mjs';
 import { useAuthStore } from '@/store/autoStore';
+import { toast } from '@/store/toastStore';
 
 type TransactionKind = 'issue' | 'redeem';
 
@@ -33,6 +38,16 @@ interface PendingTransaction {
   idempotencyKey: string;
 }
 
+interface VerifiedMember {
+  valid: boolean;
+  customerId: string;
+  phone: string | null;
+  displayName: string | null;
+  balance: number | null;
+  tier: string | null;
+  lifetimeEarnedPoints: number | null;
+}
+
 export default function MerchantTransactionsPage() {
   const role = useAuthStore((state) => state.role);
   const tenantStatus = useAuthStore((state) => state.tenantStatus);
@@ -44,9 +59,45 @@ export default function MerchantTransactionsPage() {
   const [result, setResult] = useState<TransactionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [qrToken, setQrToken] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verified, setVerified] = useState<VerifiedMember | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
 
   const isOwner = role === 'MERCHANT';
   const canTransact = isOwner && tenantStatus === 'APPROVED';
+
+  const verifyTokenValue = async (rawToken: string) => {
+    setVerifyError(null);
+    setVerified(null);
+    const extracted = extractOpqrToken(rawToken);
+    if (!extracted.ok) {
+      setVerifyError(extracted.error ?? 'Nhập hoặc quét mã QR thành viên (OPQR1...).');
+      return;
+    }
+    setVerifying(true);
+    try {
+      const member = await apiFetch<VerifiedMember>('/api/portal/customer-qr/verify', {
+        method: 'POST',
+        body: JSON.stringify({ qrToken: extracted.value }),
+      });
+      setVerified(member);
+      setCustomerId(member.customerId);
+      setQrToken('');
+    } catch (requestError) {
+      setVerifyError(requestError instanceof Error
+        ? requestError.message
+        : 'Không xác minh được mã QR thành viên.');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const verifyMemberQr = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await verifyTokenValue(qrToken);
+  };
 
   const sendTransaction = async (transaction: PendingTransaction) => {
     setSubmitting(true);
@@ -76,6 +127,16 @@ export default function MerchantTransactionsPage() {
       setPending(null);
       setOrderId('');
       setValue('');
+      const pts = response.pointsIssued ?? response.pointsRedeemed ?? 0;
+      if (response.status === 'HELD') {
+        toast.warning(`Giao dịch đang bị tạm giữ để kiểm tra an toàn (${pts.toLocaleString('vi-VN')} điểm).`);
+      } else {
+        toast.success(
+          transaction.kind === 'issue'
+            ? `Đã cấp ${pts.toLocaleString('vi-VN')} điểm thành công.`
+            : `Đã đổi ${pts.toLocaleString('vi-VN')} điểm thành công.`,
+        );
+      }
     } catch (requestError) {
       const status = requestError instanceof ApiError ? requestError.status : undefined;
       if (isDefinitiveRejection(status)) {
@@ -147,6 +208,69 @@ export default function MerchantTransactionsPage() {
           Tenant cần được Admin duyệt trước khi tạo giao dịch.
         </div>
       )}
+
+      <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <h2 className="text-lg font-bold text-slate-900">Xác minh mã QR Thành viên (OPQR1)</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Quét mã QR động của khách (hết hạn sau 60 giây) để điền nhanh mã khách hàng mà không cần gõ tay.
+        </p>
+
+        <form onSubmit={verifyMemberQr} className="mt-4 flex min-w-0 flex-col gap-2 sm:flex-row">
+          <label className="sr-only" htmlFor="member-qr-token">Mã QR thành viên</label>
+          <input
+            id="member-qr-token"
+            value={qrToken}
+            onChange={(event) => setQrToken(event.target.value)}
+            placeholder="OPQR1.eyJ0ZW5hbnRJZCI6…"
+            autoComplete="off"
+            spellCheck={false}
+            className="w-full min-w-0 rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+          />
+          <button
+            type="submit"
+            disabled={verifying}
+            className="shrink-0 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {verifying ? 'Đang xác minh…' : 'Xác minh QR'}
+          </button>
+          <button
+            type="button"
+            disabled={verifying}
+            onClick={() => setScannerOpen(true)}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-teal-700 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-800 transition hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Camera className="h-4 w-4" />
+            <span>Quét QR Camera</span>
+          </button>
+        </form>
+
+        <QrScannerModal
+          open={scannerOpen}
+          title="Quét QR Thành viên (OPQR1)"
+          hint="Đưa mã QR động trên màn hình điện thoại khách hàng vào khung quét."
+          onDetected={(raw) => {
+            setQrToken(raw);
+            void verifyTokenValue(raw);
+          }}
+          onClose={() => setScannerOpen(false)}
+        />
+
+        <FeedbackBanner tone="error" message={verifyError} onDismiss={() => setVerifyError(null)} className="mt-3" />
+
+        {verified && (
+          <div role="status" aria-live="polite" className="mt-4 min-w-0 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+            <p className="text-sm font-semibold text-emerald-900">Đã xác minh thành viên — mã khách hàng đã được điền tự động.</p>
+            <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              <div className="min-w-0"><dt className="text-emerald-800">Tên hiển thị</dt><dd className="mt-0.5 break-words font-medium text-emerald-950">{verified.displayName ?? '—'}</dd></div>
+              <div className="min-w-0"><dt className="text-emerald-800">Số điện thoại</dt><dd className="mt-0.5 break-words font-medium text-emerald-950">{verified.phone ?? '—'}</dd></div>
+              <div className="min-w-0"><dt className="text-emerald-800">Mã khách hàng</dt><dd className="mt-0.5 break-all font-mono text-emerald-950">{verified.customerId}</dd></div>
+              <div className="min-w-0"><dt className="text-emerald-800">Số dư điểm</dt><dd className="mt-0.5 font-semibold text-emerald-950">{verified.balance?.toLocaleString('vi-VN') ?? '—'}</dd></div>
+              <div className="min-w-0"><dt className="text-emerald-800">Hạng</dt><dd className="mt-0.5 font-semibold text-emerald-950">{verified.tier ?? '—'}</dd></div>
+              <div className="min-w-0"><dt className="text-emerald-800">Tổng điểm đã tích</dt><dd className="mt-0.5 font-semibold text-emerald-950">{verified.lifetimeEarnedPoints?.toLocaleString('vi-VN') ?? '—'}</dd></div>
+            </dl>
+          </div>
+        )}
+      </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Loại giao dịch">
@@ -245,11 +369,7 @@ export default function MerchantTransactionsPage() {
             </label>
           </fieldset>
 
-          {error && (
-            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-              {error}
-            </div>
-          )}
+          <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
           <button
             type="submit"

@@ -31,6 +31,12 @@ public class Customer {
     @Column(name = "chain_seq", nullable = false)
     private Long chainSeq = -1L;
 
+    @Column(name = "onchain_seq", nullable = false)
+    private Long onchainSeq = -1L;
+
+    @Column(name = "onchain_baseline_points", nullable = false)
+    private Long onchainBaselinePoints = 0L;
+
     @Column(name = "lifetime_earned_points", nullable = false)
     private Long lifetimeEarnedPoints = 0L;
 
@@ -44,6 +50,12 @@ public class Customer {
         }
         if (lifetimeEarnedPoints == null) {
             lifetimeEarnedPoints = 0L;
+        }
+        if (onchainSeq == null) {
+            onchainSeq = -1L;
+        }
+        if (onchainBaselinePoints == null) {
+            onchainBaselinePoints = 0L;
         }
     }
 
@@ -93,6 +105,22 @@ public class Customer {
 
     public void setChainSeq(Long chainSeq) {
         this.chainSeq = chainSeq;
+    }
+
+    public Long getOnchainSeq() {
+        return onchainSeq;
+    }
+
+    public void setOnchainSeq(Long onchainSeq) {
+        this.onchainSeq = onchainSeq;
+    }
+
+    public Long getOnchainBaselinePoints() {
+        return onchainBaselinePoints;
+    }
+
+    public void setOnchainBaselinePoints(Long onchainBaselinePoints) {
+        this.onchainBaselinePoints = onchainBaselinePoints;
     }
 
     public Long getLifetimeEarnedPoints() {

@@ -249,12 +249,6 @@ function LoginContent() {
           )}
         </div>
 
-        <div className="mt-5 rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 space-y-1">
-          <div className="font-semibold text-slate-700">Tài khoản Admin mặc định (Demo):</div>
-          <div>Email: <code className="font-mono text-slate-900 break-all">admin@octapoint.io</code></div>
-          <div>Mật khẩu: <code className="font-mono text-slate-900 break-all">admin123</code></div>
-        </div>
-
         <p className="text-center text-sm text-slate-600 mt-5">
           Chưa có tài khoản Merchant?{' '}
           <Link href="/register" className="text-teal-700 font-medium hover:underline">

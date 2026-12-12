@@ -531,6 +531,7 @@ public class PortalController {
         response.put("status", result.status());
         response.put("checkoutSessionId", result.checkoutSessionId());
         response.put("checkoutUrl", result.checkoutUrl());
+        response.put("checkoutExpiresAt", result.checkoutExpiresAt());
         response.put("changed", result.changed());
         return ResponseEntity.ok(response);
     }

@@ -49,6 +49,9 @@ public class LedgerEntry implements Persistable<String> {
     @Column(name = "expires_at")
     private Instant expiresAt;
 
+    @Column(name = "settlement_status", nullable = false, length = 24)
+    private String settlementStatus = "PENDING";
+
     @Column(name = "created_at")
     private Instant createdAt;
 
@@ -65,6 +68,9 @@ public class LedgerEntry implements Persistable<String> {
     void onCreate() {
         if (createdAt == null) {
             createdAt = Instant.now();
+        }
+        if (settlementStatus == null || settlementStatus.isBlank()) {
+            settlementStatus = "PENDING";
         }
     }
 
@@ -153,6 +159,14 @@ public class LedgerEntry implements Persistable<String> {
 
     public void setExpiresAt(Instant expiresAt) {
         this.expiresAt = expiresAt;
+    }
+
+    public String getSettlementStatus() {
+        return settlementStatus;
+    }
+
+    public void setSettlementStatus(String settlementStatus) {
+        this.settlementStatus = settlementStatus;
     }
 
     public Instant getCreatedAt() {

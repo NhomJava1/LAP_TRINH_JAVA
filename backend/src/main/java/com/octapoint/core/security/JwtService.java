@@ -81,6 +81,9 @@ public class JwtService {
     }
 
     public String generateToken(AppUser user) {
+        if (user != null && "CUSTOMER".equalsIgnoreCase(user.getRole())) {
+            throw new IllegalArgumentException("Portal JwtService cannot issue CUSTOMER tokens");
+        }
         try {
             String headerJson = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
             long now = clock.instant().getEpochSecond();
@@ -181,7 +184,7 @@ public class JwtService {
             String email = requireNonBlankStringClaim(claims, "email");
             String role = requireNonBlankStringClaim(claims, "role");
             String jti = requireNonBlankStringClaim(claims, "jti");
-            if (!ALLOWED_ROLES.contains(role)) {
+            if ("CUSTOMER".equalsIgnoreCase(role) || !ALLOWED_ROLES.contains(role)) {
                 throw new ApiException(HttpStatus.UNAUTHORIZED.value(), "AUTH_INVALID_TOKEN", "Invalid JWT role");
             }
 

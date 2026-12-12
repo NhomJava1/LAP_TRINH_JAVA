@@ -23,6 +23,12 @@ public interface CustomerRepository extends JpaRepository<Customer, String> {
 
     List<Customer> findByTenantIdOrderByCreatedAtDesc(String tenantId);
 
+    List<Customer> findByTenantIdAndExternalCustomerIdIn(String tenantId, List<String> externalCustomerIds);
+
+    boolean existsByTenantIdAndSuiAccountIdIsNotNull(String tenantId);
+
+    List<Customer> findByTenantIdAndSuiAccountIdIsNotNull(String tenantId);
+
     long countByTenantId(String tenantId);
 
     @Query("""

@@ -1697,10 +1697,9 @@
 
   .admin-portal .admin-tenant-heading {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
   }
 
   .admin-portal .admin-tenant-heading > div {
@@ -2306,7 +2305,30 @@
     }
   }
 
+  @media (max-width: 1023px) {
+    .merchant-portal .portal-sidebar {
+      display: none;
+    }
+
+    .merchant-portal .portal-workspace {
+      width: 100%;
+      margin-left: 0;
+    }
+
+    .merchant-portal .topbar-menu-btn {
+      display: grid;
+    }
+  }
+
   @media (min-width: 1024px) {
+    .merchant-portal .topbar-menu-btn {
+      display: none;
+    }
+
+    .merchant-portal .portal-nav-menu {
+      display: none !important;
+    }
+
     .admin-drawer,
     .admin-drawer.open {
       display: none;
@@ -2431,10 +2453,6 @@
       flex-direction: column;
       align-items: stretch;
       gap: 12px;
-    }
-
-    .admin-portal .admin-tenant-heading button {
-      align-self: flex-start;
     }
 
     .admin-portal .admin-tenant-details {
@@ -2659,5 +2677,31 @@
       border-color: currentColor;
       box-shadow: none;
     }
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .qr-print-sheet,
+  .qr-print-sheet * {
+    visibility: visible;
+  }
+
+  .qr-print-sheet {
+    position: fixed;
+    inset: 0;
+    margin: 0 auto;
+    padding: 32px;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .qr-print-hide {
+    display: none !important;
   }
 }

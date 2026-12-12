@@ -39,6 +39,7 @@ const navItems = [
   { href: '/merchant/campaigns', label: 'Chiến dịch khuyến mãi', icon: BadgePercent, ownerOnly: true, group: 'daily' as NavGroup },
   { href: '/merchant/analytics', label: 'Phân tích & cảnh báo', icon: ChartNoAxesCombined, ownerOnly: false, group: 'daily' as NavGroup },
   { href: '/merchant/rule-config', label: 'Quy tắc & hạng', icon: SlidersHorizontal, ownerOnly: true, group: 'store' as NavGroup },
+  { href: '/merchant/rewards', label: 'Kho quà & QR Quầy', icon: BadgePercent, ownerOnly: false, group: 'store' as NavGroup },
   { href: '/merchant/billing', label: 'Gói & thanh toán', icon: Wallet, ownerOnly: true, group: 'store' as NavGroup },
   { href: '/merchant/settings', label: 'Cài đặt & nhân viên', icon: Settings2, ownerOnly: true, group: 'store' as NavGroup },
   { href: '/merchant/api-keys', label: 'API Key & tích hợp', icon: KeyRound, ownerOnly: true, group: 'dev' as NavGroup },
@@ -125,8 +126,45 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
   const closeMenu = () => setMenuOpen(false);
 
   return (
-    <div className="portal-shell">
-      <div className="portal-workspace portal-workspace--flat">
+    <div className="portal-shell merchant-portal">
+      <aside className="portal-sidebar" aria-label="Thanh điều hướng cửa hàng">
+        <div>
+          <Link href="/merchant" className="brand" aria-label="OctaPoint trang chủ">
+            <BrandMark />
+            <span>OctaPoint</span>
+          </Link>
+          <div className="workspace-card">
+            <span className="workspace-avatar merchant-avatar">M</span>
+            <span className="workspace-copy"><strong>Cửa hàng</strong><small>{email}</small></span>
+            <span className="workspace-switch" aria-hidden="true">⌄</span>
+          </div>
+          <div className="sidebar-caption">Quản trị cửa hàng</div>
+          <nav className="portal-nav" aria-label="Điều hướng cửa hàng">
+            {visibleItems.map((item) => {
+              const active = pathname === item.href;
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                >
+                  <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+        <div className="sidebar-bottom">
+          <button type="button" onClick={handleLogout} className="portal-logout">
+            <LogOut size={16} aria-hidden="true" />
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="portal-workspace">
         <header className="portal-topbar">
           <div className="topbar-left">
             <div className="portal-topbar-menu-anchor">
@@ -184,7 +222,7 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
                 </nav>
               </div>
             </div>
-            <Link href="/" className="brand" aria-label="OctaPoint trang chủ">
+            <Link href="/merchant" className="brand" aria-label="OctaPoint trang chủ">
               <BrandMark />
               <span>OctaPoint</span>
             </Link>

@@ -1,6 +1,7 @@
 package com.octapoint.core.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.octapoint.core.customerportal.CustomerJwtService;
 import com.octapoint.core.shared.ApiException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -25,15 +26,21 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     public static final String VERIFIED_JWT_ATTR = "octapoint.verifiedJwt";
 
     private final JwtService jwtService;
+    private final CustomerJwtService customerJwtService;
     private final ObjectMapper objectMapper;
 
     public JwtAuthFilter(JwtService jwtService) {
-        this(jwtService, new ObjectMapper());
+        this(jwtService, null, new ObjectMapper());
+    }
+
+    public JwtAuthFilter(JwtService jwtService, ObjectMapper objectMapper) {
+        this(jwtService, null, objectMapper);
     }
 
     @Autowired
-    public JwtAuthFilter(JwtService jwtService, ObjectMapper objectMapper) {
+    public JwtAuthFilter(JwtService jwtService, CustomerJwtService customerJwtService, ObjectMapper objectMapper) {
         this.jwtService = jwtService;
+        this.customerJwtService = customerJwtService;
         this.objectMapper = objectMapper;
     }
 
@@ -67,6 +74,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 || (path.startsWith("/api/portal/") && !path.startsWith("/api/portal/auth/"))
                 || path.equals("/api/v1/merchants/api-keys") || path.startsWith("/api/v1/merchants/api-keys/")
                 || path.equals("/api/v1/credits") || path.startsWith("/api/v1/credits/");
+        boolean isCustomerRoute = path.equals("/api/customer") || path.startsWith("/api/customer/");
 
         if (isOidcCallbackRoute) {
             String optionalToken = extractBearerToken(request);
@@ -80,6 +88,39 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     return;
                 }
             }
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        if (isCustomerRoute) {
+            String token = extractBearerToken(request);
+            if (token == null) {
+                sendError(response, HttpStatus.UNAUTHORIZED.value(), "AUTH_MISSING_TOKEN", "Missing Bearer token",
+                        correlationId);
+                return;
+            }
+            if (customerJwtService == null) {
+                sendError(response, HttpStatus.UNAUTHORIZED.value(), "AUTH_INVALID_TOKEN",
+                        "Customer authentication is unavailable", correlationId);
+                return;
+            }
+            CustomerJwtService.VerifiedCustomerJwt verifiedCustomer;
+            try {
+                verifiedCustomer = customerJwtService.verifyTokenDetails(token);
+            } catch (ApiException ex) {
+                sendError(response, ex.getStatus(), ex.getErrorCode(), ex.getMessage(), correlationId);
+                return;
+            }
+            CustomerPrincipal customerPrincipal = verifiedCustomer.principal();
+            if (!CustomerJwtService.CUSTOMER_ROLE.equals(customerPrincipal.role())
+                    || customerPrincipal.tenantId() == null || customerPrincipal.tenantId().isBlank()
+                    || customerPrincipal.customerId() == null || customerPrincipal.customerId().isBlank()) {
+                sendError(response, HttpStatus.FORBIDDEN.value(), "FORBIDDEN_CUSTOMER_ONLY",
+                        "Customer role and tenant scope required", correlationId);
+                return;
+            }
+            request.setAttribute(CustomerPrincipal.REQUEST_ATTR, customerPrincipal);
+            request.setAttribute(VERIFIED_JWT_ATTR, verifiedCustomer);
             filterChain.doFilter(request, response);
             return;
         }

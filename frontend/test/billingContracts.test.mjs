@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { billingModeLabel, checkoutUrlFor, classifyInvoiceStatus, formatCurrencyMinor, planChangeState, planPlanChangeRequest } from '../features/billing/contracts.mjs';
+import {
+  billingModeLabel,
+  checkoutUrlFor,
+  classifyInvoiceStatus,
+  formatCountdownSeconds,
+  formatCurrencyMinor,
+  isPlanSelectable,
+  planChangeState,
+  planPlanChangeRequest,
+  remainingCheckoutSeconds,
+} from '../features/billing/contracts.mjs';
 
 test('planPlanChangeRequest reuses idempotency key on retry for same plan and mints new key when plan changes', () => {
   const first = planPlanChangeRequest({ existing: null, targetPlan: 'GROWTH' });
@@ -58,8 +68,6 @@ test('plan change state distinguishes pending checkout, invalid checkout URL, an
   assert.deepEqual(planChangeState({ status: 'active', changed: false }), { kind: 'unchanged' });
 });
 
-import { isPlanSelectable } from '../features/billing/contracts.mjs';
-
 test('isPlanSelectable allows subscribing to STARTER when NOT_SUBSCRIBED and disables active current plan', () => {
   assert.equal(
     isPlanSelectable({
@@ -91,4 +99,37 @@ test('isPlanSelectable allows subscribing to STARTER when NOT_SUBSCRIBED and dis
     }),
     true,
   );
+  assert.equal(
+    isPlanSelectable({
+      plan: 'GROWTH',
+      currentPlan: 'GROWTH',
+      subscriptionStatus: 'ADMIN_GRANTED',
+      canChange: true,
+      busy: false,
+    }),
+    false,
+  );
+  assert.equal(
+    isPlanSelectable({
+      plan: 'ENTERPRISE',
+      currentPlan: 'GROWTH',
+      subscriptionStatus: 'ADMIN_GRANTED',
+      canChange: true,
+      busy: false,
+    }),
+    true,
+  );
+});
+
+test('remainingCheckoutSeconds and formatCountdownSeconds compute 5-minute countdown safely', () => {
+  const baseMs = Date.parse('2026-12-11T16:00:00.000Z');
+  assert.equal(remainingCheckoutSeconds('2026-12-11T16:05:00.000Z', baseMs), 300);
+  assert.equal(remainingCheckoutSeconds('2026-12-11T15:59:50.000Z', baseMs), 0);
+  assert.equal(remainingCheckoutSeconds(null, baseMs), null);
+  assert.equal(remainingCheckoutSeconds('not-a-date', baseMs), null);
+
+  assert.equal(formatCountdownSeconds(300), '05:00');
+  assert.equal(formatCountdownSeconds(59), '00:59');
+  assert.equal(formatCountdownSeconds(0), '00:00');
+  assert.equal(formatCountdownSeconds(-5), '00:00');
 });

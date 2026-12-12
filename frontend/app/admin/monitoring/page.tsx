@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { apiFetch } from '@/lib/api';
 import {
   formatLatencyMs,
@@ -46,23 +48,19 @@ export default function AdminMonitoringPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+      <div className="space-y-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Giám sát Hạ tầng & Enoki Gas Treasury</h1>
           <p className="text-sm text-slate-500 mt-1">
             Thông lượng API Gateway (TPS), độ trễ p50/p95/p99, hàng đợi Outbox và ngân sách gas tài trợ trên Sui.
           </p>
         </div>
-        <button
-          onClick={refresh}
-          disabled={loading}
-          className="shrink-0 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
-        >
-          Làm mới
-        </button>
+        <div className="flex justify-end">
+          <RefreshButton onClick={refresh} loading={loading} />
+        </div>
       </div>
 
-      {error && <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       {loading || !data ? (
         <div className="text-sm text-slate-500">Đang tải số liệu giám sát...</div>

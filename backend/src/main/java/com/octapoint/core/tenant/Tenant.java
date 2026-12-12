@@ -44,6 +44,15 @@ public class Tenant {
     @Column(name = "subscription_plan", nullable = false, length = 50)
     private String subscriptionPlan = "STARTER";
 
+    @Column(length = 64, unique = true)
+    private String slug;
+
+    @Column(name = "brand_color", length = 16)
+    private String brandColor = "#0f766e";
+
+    @Column(name = "logo_url", length = 500)
+    private String logoUrl;
+
     @Column(name = "created_at")
     private Instant createdAt;
 
@@ -64,6 +73,12 @@ public class Tenant {
         }
         if (subscriptionPlan == null) {
             subscriptionPlan = "STARTER";
+        }
+        if ((slug == null || slug.isBlank()) && id != null) {
+            slug = id.toLowerCase().replaceAll("[^a-z0-9-]+", "-");
+        }
+        if (brandColor == null || brandColor.isBlank()) {
+            brandColor = "#0f766e";
         }
         updatedAt = now;
     }
@@ -155,6 +170,30 @@ public class Tenant {
 
     public void setSubscriptionPlan(String subscriptionPlan) {
         this.subscriptionPlan = subscriptionPlan;
+    }
+
+    public String getSlug() {
+        return slug;
+    }
+
+    public void setSlug(String slug) {
+        this.slug = slug;
+    }
+
+    public String getBrandColor() {
+        return brandColor;
+    }
+
+    public void setBrandColor(String brandColor) {
+        this.brandColor = brandColor;
+    }
+
+    public String getLogoUrl() {
+        return logoUrl;
+    }
+
+    public void setLogoUrl(String logoUrl) {
+        this.logoUrl = logoUrl;
     }
 
     public Instant getCreatedAt() {

@@ -1,8 +1,10 @@
 package com.octapoint.core.ledger;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.octapoint.core.governance.GovernanceService;
 import com.octapoint.core.outbox.OutboxEvent;
 import com.octapoint.core.outbox.OutboxEventRepository;
+import com.octapoint.core.tenant.TenantService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +28,8 @@ public class CreditLotService {
     private final OutboxEventRepository outboxEventRepository;
     private final BalanceCacheService balanceCacheService;
     private final ObjectMapper objectMapper;
+    private final TenantService tenantService;
+    private final GovernanceService governanceService;
     private final String settlementMode;
 
     public CreditLotService(
@@ -36,6 +40,8 @@ public class CreditLotService {
             OutboxEventRepository outboxEventRepository,
             BalanceCacheService balanceCacheService,
             ObjectMapper objectMapper,
+            TenantService tenantService,
+            GovernanceService governanceService,
             @Value("${app.settlement.mode:LIVE}") String settlementMode) {
         this.creditLotRepository = creditLotRepository;
         this.consumptionRepository = consumptionRepository;
@@ -45,6 +51,8 @@ public class CreditLotService {
         this.outboxEventRepository = outboxEventRepository;
         this.balanceCacheService = balanceCacheService;
         this.objectMapper = objectMapper;
+        this.tenantService = tenantService;
+        this.governanceService = governanceService;
         this.settlementMode = settlementMode != null ? settlementMode.toUpperCase() : "LIVE";
     }
 
@@ -115,7 +123,7 @@ public class CreditLotService {
                 .orElse(null);
     }
 
-    /** Expires a customer's due lots as one immutable ledger debit and one ordered chain event. */
+    /** Expires due lots as an immutable ledger debit, settling on-chain when enabled. */
     @Transactional
     public long expireDueForCustomer(String tenantId, String customerId) {
         Customer customer = customerRepository.findByIdForUpdate(tenantId + ":" + customerId).orElse(null);
@@ -143,6 +151,15 @@ public class CreditLotService {
         }
 
         long sequence = Math.addExact(customer.getChainSeq() != null ? customer.getChainSeq() : -1L, 1L);
+        boolean onchainEnabled = governanceService.isOnchainSettlementEnabled(tenantService.getTenant(tenantId));
+        long nextOnchainSeq = customer.getOnchainSeq();
+        if (onchainEnabled) {
+            nextOnchainSeq = nextOnchainSeq < 0 ? 0L : Math.addExact(nextOnchainSeq, 1L);
+            customer.setOnchainSeq(nextOnchainSeq);
+            if (nextOnchainSeq == 0L && currentBalance > 0L) {
+                customer.setOnchainBaselinePoints(currentBalance);
+            }
+        }
         customer.setBalance(currentBalance - expiredPoints);
         customer.setChainSeq(sequence);
         customerRepository.save(customer);
@@ -157,30 +174,33 @@ public class CreditLotService {
         entry.setAmount(BigDecimal.valueOf(expiredPoints));
         entry.setReferenceId("expiry_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20));
         entry.setChainSeq(sequence);
+        entry.setSettlementStatus(onchainEnabled ? "PENDING" : "OFFCHAIN_ONLY");
         ledgerEntryRepository.save(entry);
 
-        String eventId = "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
-        OutboxEvent outbox = new OutboxEvent();
-        outbox.setId(eventId);
-        outbox.setTenantId(tenantId);
-        outbox.setCustomerId(customerId);
-        outbox.setAggregateType("LEDGER_ENTRY");
-        outbox.setAggregateId(transactionId);
-        outbox.setEventType("EXPIRE");
-        outbox.setStatus("PENDING");
-        outbox.setSettlementMode(settlementMode);
-        outbox.setChainSeq(sequence);
-        outbox.setOrderKey(sequence);
-        outbox.setPayload(serializePayload(Map.of(
-                "eventId", eventId,
-                "transactionId", transactionId,
-                "tenantId", tenantId,
-                "customerId", customerId,
-                "points", expiredPoints,
-                "chainSeq", sequence,
-                "reason", "POINT_EXPIRY",
-                "expiredLotIds", expiredLots.stream().map(CreditLot::getId).toList())));
-        outboxEventRepository.save(outbox);
+        if (onchainEnabled) {
+            String eventId = "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+            OutboxEvent outbox = new OutboxEvent();
+            outbox.setId(eventId);
+            outbox.setTenantId(tenantId);
+            outbox.setCustomerId(customerId);
+            outbox.setAggregateType("LEDGER_ENTRY");
+            outbox.setAggregateId(transactionId);
+            outbox.setEventType("EXPIRE");
+            outbox.setStatus("PENDING");
+            outbox.setSettlementMode(settlementMode);
+            outbox.setChainSeq(nextOnchainSeq);
+            outbox.setOrderKey(nextOnchainSeq);
+            outbox.setPayload(serializePayload(Map.of(
+                    "eventId", eventId,
+                    "transactionId", transactionId,
+                    "tenantId", tenantId,
+                    "customerId", customerId,
+                    "points", expiredPoints,
+                    "chainSeq", nextOnchainSeq,
+                    "reason", "POINT_EXPIRY",
+                    "expiredLotIds", expiredLots.stream().map(CreditLot::getId).toList())));
+            outboxEventRepository.save(outbox);
+        }
         balanceCacheService.evict(tenantId, customerId);
         return expiredPoints;
     }

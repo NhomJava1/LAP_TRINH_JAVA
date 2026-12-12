@@ -5,6 +5,7 @@ import com.octapoint.core.ledger.CreditLotService;
 import com.octapoint.core.ledger.LedgerService;
 import com.octapoint.core.shared.ApiException;
 import com.octapoint.core.shared.HmacCodec;
+import com.octapoint.core.shared.PhoneNormalizer;
 import com.octapoint.core.tenant.Tenant;
 import com.octapoint.core.tenant.TenantService;
 import com.octapoint.core.tenant.TenantStatus;
@@ -67,7 +68,7 @@ public class OfflineSyncService {
             throw new ApiException(HttpStatus.BAD_REQUEST.value(), "INVALID_SNAPSHOT_REQUEST",
                     "customerId and deviceId are required");
         }
-        String cleanCustomer = customerId.trim();
+        String cleanCustomer = PhoneNormalizer.normalizeCustomerId(customerId);
         String cleanDevice = deviceId.trim();
         long ttl = ttlSeconds != null ? Math.max(60L, Math.min(86_400L, ttlSeconds)) : 3600L;
 
@@ -161,6 +162,7 @@ public class OfflineSyncService {
             }
 
             String opType = op.type().trim().toUpperCase();
+            String cleanCustomer = PhoneNormalizer.normalizeCustomerId(op.customerId());
             String status;
             String reasonCode = null;
             String ledgerTxId = null;
@@ -169,7 +171,7 @@ public class OfflineSyncService {
             if ("ISSUE".equals(opType)) {
                 try {
                     Map<String, Object> res = ledgerService.issue(
-                            tenantId, op.customerId().trim(), op.orderId(), op.amountVnd(), idemKey, actor);
+                            tenantId, cleanCustomer, op.orderId(), op.amountVnd(), idemKey, actor);
                     ledgerTxId = String.valueOf(res.get("transactionId"));
                     settlementStatus = String.valueOf(res.get("settlementStatus"));
                     status = "ACCEPTED";
@@ -182,7 +184,7 @@ public class OfflineSyncService {
             } else if ("REDEEM".equals(opType)) {
                 long pts = op.pointsToRedeem() != null ? op.pointsToRedeem() : 0L;
                 Instant opTime = op.enqueuedAt() != null ? op.enqueuedAt() : Instant.now();
-                if (!op.customerId().trim().equals(snapshot.getCustomerId())) {
+                if (!cleanCustomer.equals(PhoneNormalizer.normalizeCustomerId(snapshot.getCustomerId()))) {
                     status = "REJECTED";
                     reasonCode = "CUSTOMER_MISMATCH";
                     rejected++;
@@ -197,7 +199,7 @@ public class OfflineSyncService {
                 } else {
                     try {
                         Map<String, Object> res = ledgerService.redeem(
-                                tenantId, op.customerId().trim(), op.orderId(), pts, idemKey, actor);
+                                tenantId, cleanCustomer, op.orderId(), pts, idemKey, actor);
                         ledgerTxId = String.valueOf(res.get("transactionId"));
                         settlementStatus = String.valueOf(res.get("settlementStatus"));
                         cumulativeBatchRedeem += pts;
@@ -228,7 +230,7 @@ public class OfflineSyncService {
             row.setOperationId(opId);
             row.setIdempotencyKey(idemKey);
             row.setOperationType(opType);
-            row.setCustomerId(op.customerId().trim());
+            row.setCustomerId(cleanCustomer);
             row.setStatus(status);
             row.setReasonCode(reasonCode);
             row.setLedgerTransactionId(ledgerTxId);

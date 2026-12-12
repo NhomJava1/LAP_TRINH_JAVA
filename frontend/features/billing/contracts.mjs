@@ -33,7 +33,10 @@ export function classifyInvoiceStatus(status) {
 }
 
 function newPlanChangeKey() {
-  return `plan_${crypto.randomUUID()}`;
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.randomUUID) {
+    return `plan_${globalThis.crypto.randomUUID()}`;
+  }
+  return `plan_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export function planPlanChangeRequest({ existing, targetPlan }) {
@@ -56,9 +59,26 @@ export function planChangeState(state) {
 export function isPlanSelectable({ plan, currentPlan, subscriptionStatus, canChange, busy }) {
   if (!canChange || busy) return false;
   const normalized = String(subscriptionStatus ?? '').toLowerCase();
-  const hasSubscribedPlan = ['active', 'trialing', 'past_due', 'checkout_pending'].includes(normalized);
+  const hasSubscribedPlan = ['active', 'trialing', 'past_due', 'checkout_pending', 'admin_granted'].includes(normalized);
   if (plan === currentPlan && hasSubscribedPlan) {
     return false;
   }
   return true;
+}
+
+export function remainingCheckoutSeconds(checkoutExpiresAt, nowMs = Date.now()) {
+  if (!checkoutExpiresAt || typeof checkoutExpiresAt !== 'string') return null;
+  const expiresMs = Date.parse(checkoutExpiresAt);
+  if (Number.isNaN(expiresMs)) return null;
+  return Math.max(0, Math.ceil((expiresMs - nowMs) / 1000));
+}
+
+export function formatCountdownSeconds(totalSeconds) {
+  if (totalSeconds === null || totalSeconds === undefined || Number.isNaN(Number(totalSeconds))) {
+    return '00:00';
+  }
+  const safeSeconds = Math.max(0, Math.floor(Number(totalSeconds)));
+  const minutes = Math.floor(safeSeconds / 60);
+  const seconds = safeSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }

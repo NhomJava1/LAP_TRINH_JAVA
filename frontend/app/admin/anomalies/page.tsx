@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { apiFetch } from '@/lib/api';
 import { anomalyStatusStyle, buildFraudReviewRequest } from '@/features/admin/contracts.mjs';
 
@@ -95,20 +97,20 @@ export default function AdminAnomaliesPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="space-y-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Cảnh báo bất thường &amp; Held Transactions</h1>
           <p className="text-sm text-slate-500 mt-1">
             Xử lý cảnh báo với khóa lạc quan (optimistic locking): Giải phóng (Release), Từ chối (Reject) hoặc Bỏ qua (Dismiss).
           </p>
         </div>
-        <button onClick={() => void load()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm whitespace-nowrap">
-          Làm mới
-        </button>
+        <div className="flex justify-end">
+          <RefreshButton onClick={() => void load()} loading={loading} />
+        </div>
       </div>
 
-      {message && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{message}</div>}
-      {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>}
+      <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       <div className="md:hidden space-y-3">
         {loading ? (

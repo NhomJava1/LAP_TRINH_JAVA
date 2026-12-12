@@ -1,5 +1,8 @@
 function newIdempotencyKey() {
-  return `idem_${crypto.randomUUID()}`;
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.randomUUID) {
+    return `idem_${globalThis.crypto.randomUUID()}`;
+  }
+  return `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function cleanString(value) {

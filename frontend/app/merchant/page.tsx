@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { RefreshButton } from '@/components/RefreshButton';
 import { apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/autoStore';
 
@@ -76,7 +77,7 @@ export default function MerchantDashboardPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="space-y-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">
             Xin chào, {data.tenant.name}
@@ -85,17 +86,11 @@ export default function MerchantDashboardPage() {
             Mã Tenant: <code className="font-mono text-slate-700">{data.tenant.id}</code>
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-800 whitespace-nowrap">
             Settlement Mode: {data.stats.settlementMode}
           </span>
-          <button
-            type="button"
-            onClick={loadDashboard}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
-          >
-            Làm mới
-          </button>
+          <RefreshButton onClick={loadDashboard} loading={loading} />
         </div>
       </div>
 

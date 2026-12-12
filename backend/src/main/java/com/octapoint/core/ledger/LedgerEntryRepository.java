@@ -1,5 +1,6 @@
 package com.octapoint.core.ledger;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -14,6 +15,9 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, String
     List<LedgerEntry> findTop100ByTenantIdOrderByCreatedAtDesc(String tenantId);
 
     List<LedgerEntry> findTop100ByTenantIdAndCustomerIdOrderByCreatedAtDesc(String tenantId, String customerId);
+
+    List<LedgerEntry> findByTenantIdAndCustomerIdInOrderByCreatedAtDesc(
+            String tenantId, List<String> customerIds, Pageable pageable);
 
     List<LedgerEntry> findByTenantIdOrderByCreatedAtDesc(String tenantId);
 

@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { API_BASE, apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/autoStore';
 
@@ -75,42 +77,35 @@ export default function AdminAuditLogsPage() {
 
   return (
     <div className="admin-audit-page max-w-6xl mx-auto space-y-6">
-      <div className="admin-audit-header flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-3">
         <div className="admin-audit-heading min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Audit Logs Hệ thống</h1>
           <p className="text-sm text-slate-500 mt-1">
             Truy vết các thao tác quản trị, phát hành/thu hồi API key, chữ ký sai và replay attack (FR-15).
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void exportLogs('csv')}
-            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
-          >
-            Xuất CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => void exportLogs('json')}
-            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
-          >
-            Xuất JSON
-          </button>
-          <button
-            onClick={loadLogs}
-            className="admin-audit-refresh min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
-          >
-            Làm mới
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void exportLogs('csv')}
+              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
+            >
+              Xuất CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => void exportLogs('json')}
+              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
+            >
+              Xuất JSON
+            </button>
+          </div>
+          <RefreshButton onClick={loadLogs} loading={loading} className="admin-audit-refresh" />
         </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-          {error}
-        </div>
-      )}
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       {loading ? (
         <div className="admin-audit-state">Đang tải...</div>

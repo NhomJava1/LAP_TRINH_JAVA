@@ -85,8 +85,8 @@ public class ReconciliationService {
                 dbExpired += pts;
                 agg.netPoints -= pts;
             }
-            if (entry.getChainSeq() != null) {
-                agg.expectedNextSeq = Math.max(agg.expectedNextSeq, entry.getChainSeq() + 1L);
+            if (evt.getChainSeq() != null) {
+                agg.expectedNextSeq = Math.max(agg.expectedNextSeq, Math.addExact(evt.getChainSeq(), 1L));
             }
         }
 
@@ -96,6 +96,18 @@ public class ReconciliationService {
                         c -> accountKey(c.getTenantId(), c.getExternalCustomerId() != null ? c.getExternalCustomerId() : c.getId()),
                         c -> c,
                         (a, b) -> a));
+
+        long baselinePoints = 0L;
+        for (Map.Entry<String, Customer> item : customerByKey.entrySet()) {
+            Customer customer = item.getValue();
+            if (customer.getSuiAccountId() != null && !customer.getSuiAccountId().isBlank()) {
+                long baseline = customer.getOnchainBaselinePoints();
+                DbAccountAggregate aggregate = dbByAccountKey.computeIfAbsent(
+                        item.getKey(), ignored -> new DbAccountAggregate());
+                aggregate.netPoints = Math.addExact(aggregate.netPoints, baseline);
+                baselinePoints = Math.addExact(baselinePoints, baseline);
+            }
+        }
 
         List<ChainAccountSnapshot> chainAccounts = chainClient.listChainAccounts(cleanScope);
         Map<String, ChainAccountSnapshot> chainByKey = new LinkedHashMap<>();
@@ -183,7 +195,8 @@ public class ReconciliationService {
             }
         }
 
-        long netDbBalance = Math.subtractExact(Math.subtractExact(dbIssued, dbRedeemed), dbExpired);
+        long netDbBalance = Math.addExact(
+                Math.subtractExact(Math.subtractExact(dbIssued, dbRedeemed), dbExpired), baselinePoints);
         BigInteger expectedBalance = BigInteger.valueOf(netDbBalance);
         BigInteger deltaRaw = onChainRaw.subtract(expectedBalance);
         if (deltaRaw.compareTo(BigInteger.valueOf(Long.MIN_VALUE)) < 0

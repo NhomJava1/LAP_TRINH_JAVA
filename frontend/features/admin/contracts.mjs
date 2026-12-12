@@ -82,3 +82,38 @@ export function normalizeAdminBillingOverview(raw = {}) {
     invoiceCountsByStatus: raw?.invoiceCountsByStatus ?? {},
   };
 }
+
+export const ALLOWED_SUBSCRIPTION_PLANS = ['STARTER', 'GROWTH', 'ENTERPRISE'];
+
+export function buildGrantPlanRequest({ plan, reason }) {
+  const normalizedPlan = String(plan ?? '').trim().toUpperCase();
+  if (!ALLOWED_SUBSCRIPTION_PLANS.includes(normalizedPlan)) {
+    throw new Error('Gói cước phải là STARTER, GROWTH hoặc ENTERPRISE.');
+  }
+  const cleanReason = typeof reason === 'string' ? reason.trim() : '';
+  if (cleanReason.length > 300) {
+    throw new Error('Lý do cấp gói tối đa 300 ký tự.');
+  }
+  return cleanReason ? { plan: normalizedPlan, reason: cleanReason } : { plan: normalizedPlan };
+}
+
+export function subscriptionStatusLabel(status) {
+  switch (status) {
+    case 'ADMIN_GRANTED':
+      return 'Admin cấp gói';
+    case 'active':
+      return 'Đang hoạt động (Stripe)';
+    case 'trialing':
+      return 'Dùng thử (Stripe)';
+    case 'past_due':
+      return 'Quá hạn thanh toán';
+    case 'CHECKOUT_PENDING':
+      return 'Đang chờ Checkout';
+    case 'NOT_SUBSCRIBED':
+      return 'Chưa đăng ký';
+    case 'canceled':
+      return 'Đã hủy';
+    default:
+      return status || 'Chưa đăng ký';
+  }
+}
