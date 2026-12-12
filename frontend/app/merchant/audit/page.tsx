@@ -1,9 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { RefreshButton } from '@/components/RefreshButton';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { apiFetch } from '@/lib/api';
+import { formatDateTime, formatNumber } from '@/lib/formatters';
 import { classifyEvidenceVerification, normalizeEvidenceBundle } from '@/features/evidence/contracts.mjs';
 import { useAuthStore } from '@/store/autoStore';
 
@@ -39,47 +43,37 @@ interface VerifyResponse {
   error?: string | null;
 }
 
+function evidenceTone(tone: string): StatusTone {
+  if (tone === 'success' || tone === 'danger') return tone;
+  if (tone === 'pending') return 'warning';
+  return 'neutral';
+}
+
 export default function MerchantAuditEvidencePage() {
   const { role } = useAuthStore();
-  const [bundles, setBundles] = useState<ReturnType<typeof normalizeEvidenceBundle>[]>([]);
   const [verifications, setVerifications] = useState<Record<string, VerifyResponse>>({});
   const [downloadedManifest, setDownloadedManifest] = useState<{ bundleId: string; manifest: unknown } | null>(null);
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const loadBundles = async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const {
+    data: bundles,
+    loading,
+    error,
+    setError,
+    reload: loadBundles,
+  } = useAsyncResource<ReturnType<typeof normalizeEvidenceBundle>[]>(
+    async () => {
       const list = await apiFetch<RawEvidenceBundle[]>('/api/portal/audit-evidence');
-      setBundles(list.map(normalizeEvidenceBundle));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh sách gói bằng chứng kiểm toán.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    let active = true;
-    apiFetch<RawEvidenceBundle[]>('/api/portal/audit-evidence')
-      .then((list) => {
-        if (active) setBundles(list.map(normalizeEvidenceBundle));
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải danh sách gói bằng chứng.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+      return list.map(normalizeEvidenceBundle);
+    },
+    {
+      initialData: [],
+      fallbackError: 'Không thể tải danh sách gói bằng chứng kiểm toán.',
+    },
+  );
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,17 +131,13 @@ export default function MerchantAuditEvidencePage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="space-y-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Bằng chứng Kiểm toán Mã hóa (Walrus & Seal/AES-GCM)</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Đóng gói manifest giao dịch đối soát, mã hóa AES-256-GCM trước khi lưu Walrus/local store và neo hash lên Sui.
-          </p>
-        </div>
-        <div className="flex justify-end">
-          <RefreshButton onClick={loadBundles} loading={loading} disabled={busy} />
-        </div>
-      </div>
+      <PageHeader
+        title="Bằng chứng Kiểm toán Mã hóa (Walrus & Seal/AES-GCM)"
+        subtitle="Đóng gói manifest giao dịch đối soát, mã hóa AES-256-GCM trước khi lưu Walrus/local store và neo hash lên Sui."
+        onRefresh={() => void loadBundles()}
+        refreshing={loading}
+        refreshDisabled={busy}
+      />
 
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
@@ -185,12 +175,10 @@ export default function MerchantAuditEvidencePage() {
         </form>
       )}
 
-      {loading ? (
+      {loading && bundles.length === 0 ? (
         <div className="text-sm text-slate-500">Đang tải danh sách gói bằng chứng...</div>
       ) : bundles.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-md p-6 text-sm text-slate-500">
-          Chưa có gói bằng chứng kiểm toán nào.
-        </div>
+        <EmptyState title="Chưa có gói bằng chứng kiểm toán nào." />
       ) : (
         <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
           {/* Mobile card view */}
@@ -203,26 +191,16 @@ export default function MerchantAuditEvidencePage() {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-mono font-semibold text-slate-800 break-all">{b.id}</div>
-                      <div className="text-slate-400 mt-0.5">{b.createdAt ? new Date(b.createdAt).toLocaleString('vi-VN') : '-'}</div>
+                      <div className="text-slate-400 mt-0.5">{formatDateTime(b.createdAt, '-')}</div>
                     </div>
-                    <span
-                      className={`shrink-0 inline-block px-2 py-0.5 rounded font-medium ${
-                        badge.tone === 'success'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : badge.tone === 'danger'
-                            ? 'bg-red-100 text-red-700'
-                            : badge.tone === 'pending'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
+                    <StatusBadge tone={evidenceTone(badge.tone)} className="shrink-0 rounded px-2 font-medium">
                       {badge.label}
-                    </span>
+                    </StatusBadge>
                   </div>
                   <dl className="grid grid-cols-1 gap-2">
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-slate-500">Số bản ghi</dt>
-                      <dd className="font-semibold text-slate-900">{b.entryCount}</dd>
+                      <dd className="font-semibold text-slate-900">{formatNumber(b.entryCount)}</dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-slate-500">Mã hóa / Walrus</dt>
@@ -285,9 +263,9 @@ export default function MerchantAuditEvidencePage() {
                     <tr key={b.id} className="hover:bg-slate-50">
                       <td className="py-3 px-4 font-mono text-xs text-slate-800">
                         <div className="break-all">{b.id}</div>
-                        <div className="text-slate-400">{b.createdAt ? new Date(b.createdAt).toLocaleString('vi-VN') : '-'}</div>
+                        <div className="text-slate-400">{formatDateTime(b.createdAt, '-')}</div>
                       </td>
-                      <td className="py-3 px-4">{b.entryCount}</td>
+                      <td className="py-3 px-4">{formatNumber(b.entryCount)}</td>
                       <td className="py-3 px-4 text-xs">
                         <div className="font-medium text-slate-800">{b.encryptionAlgorithm} ({b.encryptionMode})</div>
                         <div className="text-slate-500 font-mono truncate max-w-[180px]" title={b.walrusBlobId ?? ''}>
@@ -301,19 +279,9 @@ export default function MerchantAuditEvidencePage() {
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded font-medium ${
-                            badge.tone === 'success'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : badge.tone === 'danger'
-                                ? 'bg-red-100 text-red-700'
-                                : badge.tone === 'pending'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
+                        <StatusBadge tone={evidenceTone(badge.tone)} className="rounded px-2 font-medium">
                           {badge.label}
-                        </span>
+                        </StatusBadge>
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-2">

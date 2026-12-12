@@ -1,12 +1,15 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { RefreshButton } from '@/components/RefreshButton';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { ApiError, apiFetch } from '@/lib/api';
-import { formatCurrencyMinor, formatUtcTimestamp, formatVnd } from '@/lib/formatters.mjs';
+import { formatCurrencyMinor, formatNumber, formatUtcTimestamp, formatVnd } from '@/lib/formatters';
 import {
   billingModeLabel,
   checkoutUrlFor,
@@ -83,6 +86,12 @@ type PlanChangeResponse = {
 
 const plans: Plan[] = ['STARTER', 'GROWTH', 'ENTERPRISE'];
 
+function invoiceTone(status: string): StatusTone {
+  const kind = classifyInvoiceStatus(status);
+  if (kind === 'success' || kind === 'danger') return kind;
+  return 'neutral';
+}
+
 export default function MerchantBillingPage() {
   return (
     <Suspense fallback={<div className="text-slate-500">Đang tải thông tin thanh toán...</div>}>
@@ -96,39 +105,34 @@ function MerchantBillingContent() {
   const billingReturnStatus = searchParams.get('billing');
   const role = useAuthStore((state) => state.role);
   const tenantStatus = useAuthStore((state) => state.tenantStatus);
-  const [billing, setBilling] = useState<BillingResponse | null>(null);
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [checkoutLink, setCheckoutLink] = useState<string | null>(null);
   const [lastPlanRequest, setLastPlanRequest] = useState<{ plan: Plan; idempotencyKey: string } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const expiredSessionRef = useRef<string | null>(null);
 
-  const loadBilling = useCallback(async () => {
-    setError(null);
-    try {
+  const {
+    data: billing,
+    loading,
+    error,
+    setError,
+    reload: loadBilling,
+  } = useAsyncResource<BillingResponse | null>(
+    async () => {
       const data = await apiFetch<BillingResponse>('/api/portal/billing');
-      setBilling(data);
       setNowMs(Date.now());
       if (data.stripeBilling?.subscriptionStatus !== 'CHECKOUT_PENDING') {
         setCheckoutLink(null);
         setLastPlanRequest(null);
       }
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Không thể tải thông tin thanh toán.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadBilling();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [loadBilling]);
+      return data;
+    },
+    {
+      initialData: null,
+      fallbackError: 'Không thể tải thông tin thanh toán.',
+    },
+  );
 
   const activePendingSessionId = billing?.stripeBilling?.subscriptionStatus === 'CHECKOUT_PENDING'
     ? billing.stripeBilling.checkoutSessionId
@@ -223,7 +227,7 @@ function MerchantBillingContent() {
     }
   };
 
-  if (loading) return <div className="text-slate-500">Đang tải thông tin thanh toán...</div>;
+  if (loading && !billing) return <div className="text-slate-500">Đang tải thông tin thanh toán...</div>;
   if (!billing) return <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{error ?? 'Chưa có dữ liệu thanh toán.'}</div>;
 
   const stripe = billing.stripeBilling;
@@ -233,22 +237,23 @@ function MerchantBillingContent() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="space-y-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-teal-700">Merchant Portal</p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">Gói dịch vụ &amp; thanh toán</h1>
-          <p className="mt-2 text-sm text-slate-600">Phí tạm tính và trạng thái Stripe được hiển thị tách biệt; chỉ webhook từ Core xác nhận entitlement.</p>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link href="/merchant/settings" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50">Quay lại cài đặt</Link>
-          <RefreshButton
-            onClick={() => void loadBilling()}
-            disabled={busy}
-            label="Làm mới trạng thái"
-            className="sm:px-4 sm:py-2"
-          />
-        </div>
-      </div>
+      <PageHeader
+        eyebrow={<p className="text-sm font-medium text-teal-700">Merchant Portal</p>}
+        title="Gói dịch vụ & thanh toán"
+        subtitle="Phí tạm tính và trạng thái Stripe được hiển thị tách biệt; chỉ webhook từ Core xác nhận entitlement."
+        titleClassName="mt-1 text-2xl font-bold text-slate-900"
+        subtitleClassName="mt-2 text-sm text-slate-600"
+        actions={
+          <Link href="/merchant/settings" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50">
+            Quay lại cài đặt
+          </Link>
+        }
+        onRefresh={() => void loadBilling()}
+        refreshing={loading}
+        refreshDisabled={busy}
+        refreshLabel="Làm mới trạng thái"
+        refreshClassName="sm:px-4 sm:py-2"
+      />
 
       {billingReturnStatus === 'success' && (
         <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
@@ -275,7 +280,7 @@ function MerchantBillingContent() {
                 : (stripe?.subscriptionStatus ?? 'Chưa đăng ký')}
             </p>
           </div>
-          {stripe?.pendingPlan && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">Đang chờ: {stripe.pendingPlan}</span>}
+          {stripe?.pendingPlan && <StatusBadge tone="warning" className="px-3 py-1 font-medium">Đang chờ: {stripe.pendingPlan}</StatusBadge>}
         </div>
         {!providerAvailable && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Stripe chưa được cấu hình ở Core. Không thể tạo Checkout hay giả lập trạng thái đã thanh toán.</p>}
         {checkoutUrl && (
@@ -344,7 +349,7 @@ function MerchantBillingContent() {
 
       <section className="grid gap-4 sm:grid-cols-3">
         <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-xs text-slate-500">Phí cơ bản (ước tính)</p><p className="mt-2 text-xl font-bold text-slate-900 break-words">{formatVnd(billing.baseFeeVnd)}</p></div>
-        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-xs text-slate-500">Phí sử dụng (ước tính)</p><p className="mt-2 text-xl font-bold text-slate-900 break-words">{formatVnd(billing.usageFeeVnd)}</p><p className="mt-1 text-xs text-slate-500">{billing.monthlyTransactions.toLocaleString('vi-VN')} giao dịch</p></div>
+        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-xs text-slate-500">Phí sử dụng (ước tính)</p><p className="mt-2 text-xl font-bold text-slate-900 break-words">{formatVnd(billing.usageFeeVnd)}</p><p className="mt-1 text-xs text-slate-500">{formatNumber(billing.monthlyTransactions)} giao dịch</p></div>
         <div className="min-w-0 rounded-xl border border-blue-200 bg-blue-50 p-5 shadow-sm"><p className="text-xs text-blue-700">Tổng tạm tính, chưa phải đã thu</p><p className="mt-2 text-xl font-bold text-blue-950 break-words">{formatVnd(billing.totalInvoiceVnd)}</p></div>
       </section>
 
@@ -354,15 +359,15 @@ function MerchantBillingContent() {
         {/* Mobile card view */}
         <div className="mt-4 md:hidden divide-y divide-slate-100">
           {(stripe?.invoices ?? []).length === 0 ? (
-            <div className="py-5 text-center text-sm text-slate-500">Chưa có hóa đơn Stripe.</div>
+            <EmptyState title="Chưa có hóa đơn Stripe." />
           ) : (
             (stripe?.invoices ?? []).map((invoice) => (
               <article key={invoice.invoiceId} className="py-3.5 first:pt-0 last:pb-0 space-y-2 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="font-mono font-semibold text-slate-900 break-all min-w-0">{invoice.invoiceId}</div>
-                  <span className={`shrink-0 rounded px-2 py-0.5 font-medium ${classifyInvoiceStatus(invoice.status) === 'success' ? 'bg-emerald-100 text-emerald-700' : classifyInvoiceStatus(invoice.status) === 'danger' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
+                  <StatusBadge tone={invoiceTone(invoice.status)} className="shrink-0 rounded px-2 font-medium">
                     {invoice.status}
-                  </span>
+                  </StatusBadge>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
                   <span className="font-semibold text-slate-900">{formatCurrencyMinor(invoice.amountPaidMinor ?? invoice.amountDueMinor, invoice.currency)}</span>
@@ -397,9 +402,9 @@ function MerchantBillingContent() {
                 <tr key={invoice.invoiceId} className="border-t border-slate-100">
                   <td className="p-3 font-mono text-xs break-all">{invoice.invoiceId}</td>
                   <td className="p-3">
-                    <span className={`rounded px-2 py-1 text-xs ${classifyInvoiceStatus(invoice.status) === 'success' ? 'bg-emerald-100 text-emerald-700' : classifyInvoiceStatus(invoice.status) === 'danger' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
+                    <StatusBadge tone={invoiceTone(invoice.status)} className="rounded px-2 py-1 font-normal">
                       {invoice.status}
-                    </span>
+                    </StatusBadge>
                   </td>
                   <td className="p-3 whitespace-nowrap">{formatCurrencyMinor(invoice.amountPaidMinor ?? invoice.amountDueMinor, invoice.currency)}</td>
                   <td className="p-3 text-xs text-slate-500">{formatUtcTimestamp(invoice.createdAt)}</td>
@@ -422,13 +427,13 @@ function MerchantBillingContent() {
         {/* Mobile card view */}
         <div className="mt-4 md:hidden divide-y divide-slate-100">
           {(stripe?.payments ?? []).length === 0 ? (
-            <div className="py-5 text-center text-sm text-slate-500">Chưa có giao dịch thanh toán.</div>
+            <EmptyState title="Chưa có giao dịch thanh toán." />
           ) : (
             (stripe?.payments ?? []).map((payment) => (
               <article key={payment.paymentIntentId} className="py-3.5 first:pt-0 last:pb-0 space-y-2 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="font-mono font-semibold text-slate-900 break-all min-w-0">{payment.paymentIntentId}</div>
-                  <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{payment.status}</span>
+                  <StatusBadge tone="neutral" className="shrink-0 rounded px-2 font-medium">{payment.status}</StatusBadge>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
                   <span className="font-semibold text-slate-900">{formatCurrencyMinor(payment.amountMinor, payment.currency)}</span>

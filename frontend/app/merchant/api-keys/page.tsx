@@ -1,8 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { apiFetch } from '@/lib/api';
+import { formatDateTime } from '@/lib/formatters';
 import { useAuthStore } from '@/store/autoStore';
 import { integrationGuide, scopesForDisplay } from '@/features/developers/contracts.mjs';
 import { buildCreateApiKeyBody } from '@/features/developers/api.mjs';
@@ -23,49 +28,27 @@ interface CreatedApiKey extends ApiKeyItem {
 
 export default function ApiKeysPage() {
   const { role } = useAuthStore();
-  const [keys, setKeys] = useState<ApiKeyItem[]>([]);
   const [newKeyName, setNewKeyName] = useState('');
   const [scopes, setScopes] = useState<'ISSUE,REDEEM,READ' | 'READ'>('ISSUE,REDEEM,READ');
   const [createdSecret, setCreatedSecret] = useState<CreatedApiKey | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<'sdk' | 'mcp'>('sdk');
   const guide = integrationGuide();
 
-  const loadKeys = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await apiFetch<ApiKeyItem[]>('/api/portal/api-keys');
-      setKeys(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh sách API Key');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { data: keys, loading, error, setError, reload: loadKeys } = useAsyncResource<ApiKeyItem[]>(
+    () => apiFetch<ApiKeyItem[]>('/api/portal/api-keys'),
+    {
+      initialData: [],
+      immediate: false,
+      fallbackError: 'Không thể tải danh sách API Key',
+    },
+  );
 
   useEffect(() => {
-    if (role === 'STAFF') {
-      return;
-    }
-    let active = true;
-    apiFetch<ApiKeyItem[]>('/api/portal/api-keys')
-      .then((data) => {
-        if (active) setKeys(data);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải danh sách API Key');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [role]);
+    if (role === 'STAFF') return;
+    void loadKeys();
+  }, [role, loadKeys]);
 
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,12 +133,10 @@ export default function ApiKeysPage() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">API Key &amp; Kết nối hệ thống</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Tạo khóa kết nối để máy POS, website bán hàng hoặc trợ lý AI (MCP) tự động tích/đổi điểm cho cửa hàng của bạn.
-        </p>
-      </div>
+      <PageHeader
+        title="API Key & Kết nối hệ thống"
+        subtitle="Tạo khóa kết nối để máy POS, website bán hàng hoặc trợ lý AI (MCP) tự động tích/đổi điểm cho cửa hàng của bạn."
+      />
 
       <FeedbackBanner
         tone="success"
@@ -287,7 +268,9 @@ export default function ApiKeysPage() {
           {loading ? (
             <div className="p-6 text-center text-sm text-slate-500">Đang tải...</div>
           ) : keys.length === 0 ? (
-            <div className="p-6 text-center text-sm text-slate-500">Chưa có API Key nào.</div>
+            <div className="p-4">
+              <EmptyState title="Chưa có API Key nào." />
+            </div>
           ) : (
             keys.map((k) => (
               <article key={k.id} className="p-4 space-y-2.5 text-xs">
@@ -295,18 +278,15 @@ export default function ApiKeysPage() {
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-slate-900 break-words">{k.name}</div>
                     <div className="text-slate-500 mt-0.5">
-                      {k.createdAt ? new Date(k.createdAt).toLocaleString('vi-VN') : '-'}
+                      {formatDateTime(k.createdAt, '-')}
                     </div>
                   </div>
-                  <span
-                    className={`shrink-0 px-2 py-0.5 rounded font-semibold ${
-                      k.status === 'ACTIVE'
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-red-100 text-red-700'
-                    }`}
+                  <StatusBadge
+                    tone={k.status === 'ACTIVE' ? 'success' : 'danger'}
+                    className="shrink-0 rounded px-2"
                   >
                     {k.status}
-                  </span>
+                  </StatusBadge>
                 </div>
                 <dl className="space-y-1.5">
                   <div className="min-w-0">
@@ -376,18 +356,15 @@ export default function ApiKeysPage() {
                     <td className="p-4 font-mono text-xs text-slate-700 break-all">{k.apiKey}</td>
                     <td className="p-4 text-xs text-slate-600">{scopesForDisplay(k.scopes).join(', ')}</td>
                     <td className="p-4">
-                      <span
-                        className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                          k.status === 'ACTIVE'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-red-100 text-red-700'
-                        }`}
+                      <StatusBadge
+                        tone={k.status === 'ACTIVE' ? 'success' : 'danger'}
+                        className="rounded px-2"
                       >
                         {k.status}
-                      </span>
+                      </StatusBadge>
                     </td>
                     <td className="p-4 text-xs text-slate-500 whitespace-nowrap">
-                      {k.createdAt ? new Date(k.createdAt).toLocaleString('vi-VN') : '-'}
+                      {formatDateTime(k.createdAt, '-')}
                     </td>
                     <td className="p-4 text-right whitespace-nowrap">
                       {k.status === 'ACTIVE' && (

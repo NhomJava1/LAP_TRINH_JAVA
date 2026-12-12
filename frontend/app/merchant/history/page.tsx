@@ -1,10 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { RefreshButton } from '@/components/RefreshButton';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { API_BASE, apiFetch } from '@/lib/api';
-import { formatPoints, formatUtcTimestamp } from '@/lib/formatters.mjs';
+import { formatNumber, formatPoints, formatUtcTimestamp } from '@/lib/formatters';
 import { connectAuthenticatedSse } from '@/lib/sseClient.mjs';
 import { explorerTxUrl } from '@/features/credits/history.mjs';
 import { classifySettlementStatus, creditAmount, settlementLabel, transactionTypeLabel } from '@/features/credits/contracts.mjs';
@@ -43,6 +45,21 @@ interface TransactionPageResponse {
   totalElements: number;
   totalPages: number;
   hasNext: boolean;
+}
+
+function settlementTone(status: string): StatusTone {
+  const kind = classifySettlementStatus(status);
+  if (kind === 'success') return 'success';
+  if (kind === 'pending' || kind === 'warning') return 'warning';
+  if (kind === 'danger') return 'danger';
+  return 'neutral';
+}
+
+function transactionTypeTone(type: string): StatusTone {
+  if (type === 'ISSUE') return 'success';
+  if (type === 'EXPIRE') return 'warning';
+  if (type === 'REDEEM') return 'info';
+  return 'neutral';
 }
 
 export default function MerchantHistoryPage() {
@@ -216,31 +233,19 @@ function MerchantHistoryView({ token }: { token: string | null }) {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="space-y-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Lịch sử Giao dịch &amp; Số dư Khách hàng</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Theo dõi sổ cái PostgreSQL bất biến và liên kết kiểm chứng Sui Testnet Explorer.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span
-            className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap ${
-              sseConnected
-                ? 'bg-emerald-100 text-emerald-700'
-                : 'bg-slate-200 text-slate-600'
-            }`}
-          >
+      <PageHeader
+        title="Lịch sử Giao dịch & Số dư Khách hàng"
+        subtitle="Theo dõi sổ cái PostgreSQL bất biến và liên kết kiểm chứng Sui Testnet Explorer."
+        badge={
+          <StatusBadge tone={sseConnected ? 'success' : 'neutral'} className="py-1 font-medium">
             {sseConnected ? '● Live SSE Connected' : '○ SSE Offline'}
-          </span>
-          <RefreshButton
-            onClick={() => void loadData(appliedFilter)}
-            loading={loading}
-            label="Làm mới trạng thái"
-            className="sm:px-4 sm:py-2"
-          />
-        </div>
-      </div>
+          </StatusBadge>
+        }
+        onRefresh={() => void loadData(appliedFilter)}
+        refreshing={loading}
+        refreshLabel="Làm mới trạng thái"
+        refreshClassName="sm:px-4 sm:py-2"
+      />
 
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner tone="warning" message={sseWarning} />
@@ -350,26 +355,11 @@ function MerchantHistoryView({ token }: { token: string | null }) {
           {loading ? (
             <div className="p-6 text-center text-sm text-slate-500">Đang tải lịch sử...</div>
           ) : transactions.length === 0 ? (
-            <div className="p-6 text-center text-sm text-slate-500">Chưa có giao dịch nào.</div>
+            <div className="p-4">
+              <EmptyState title="Chưa có giao dịch nào." />
+            </div>
           ) : (
             transactions.map((tx) => {
-              const typeClass = tx.type === 'ISSUE'
-                ? 'bg-emerald-100 text-emerald-700'
-                : tx.type === 'EXPIRE'
-                  ? 'bg-amber-100 text-amber-800'
-                  : tx.type === 'REDEEM'
-                    ? 'bg-purple-100 text-purple-700'
-                    : 'bg-slate-100 text-slate-700';
-              const statusKind = classifySettlementStatus(tx.settlementStatus);
-              const statusClass = statusKind === 'success'
-                ? 'bg-emerald-100 text-emerald-700'
-                : statusKind === 'pending'
-                  ? 'bg-amber-100 text-amber-800'
-                  : statusKind === 'warning'
-                    ? 'bg-orange-100 text-orange-800'
-                    : statusKind === 'danger'
-                      ? 'bg-red-100 text-red-700'
-                      : 'bg-slate-100 text-slate-700';
               const digestUrl = explorerTxUrl(tx.txDigest);
               return (
                 <article key={tx.transactionId} className="p-4 space-y-3 text-xs">
@@ -379,26 +369,28 @@ function MerchantHistoryView({ token }: { token: string | null }) {
                       <div className="text-slate-500 mt-0.5">{formatUtcTimestamp(tx.createdAt)}</div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      <span className={`px-2 py-0.5 rounded font-semibold ${typeClass}`}>
+                      <StatusBadge
+                        tone={transactionTypeTone(tx.type)}
+                        className={tx.type === 'REDEEM' ? 'rounded px-2 bg-purple-100 text-purple-700' : 'rounded px-2'}
+                      >
                         {transactionTypeLabel(tx.type)}
-                      </span>
+                      </StatusBadge>
                       <span className="font-bold text-slate-900">{creditAmount(tx.type, tx.points)}</span>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      title={tx.lastError ?? undefined}
-                      className={`px-2 py-0.5 rounded font-semibold ${statusClass}`}
-                    >
-                      {settlementLabel(tx.settlementStatus)}
+                    <span title={tx.lastError ?? undefined} className="inline-flex">
+                      <StatusBadge tone={settlementTone(tx.settlementStatus)} className="rounded px-2">
+                        {settlementLabel(tx.settlementStatus)}
+                      </StatusBadge>
                     </span>
-                    <span className="px-2 py-0.5 rounded font-medium bg-slate-100 text-slate-700">
+                    <StatusBadge tone="neutral" className="rounded px-2 font-medium">
                       {tx.settlementMode}
-                    </span>
+                    </StatusBadge>
                     {tx.appliedTier && (
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                      <StatusBadge tone="neutral" className="rounded px-2 font-normal text-slate-600">
                         Hạng: {tx.appliedTier}
-                      </span>
+                      </StatusBadge>
                     )}
                   </div>
                   {tx.lastError && (
@@ -478,47 +470,32 @@ function MerchantHistoryView({ token }: { token: string | null }) {
                 </tr>
               ) : (
                 transactions.map((tx) => {
-                  const typeClass = tx.type === 'ISSUE'
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : tx.type === 'EXPIRE'
-                      ? 'bg-amber-100 text-amber-800'
-                      : tx.type === 'REDEEM'
-                        ? 'bg-purple-100 text-purple-700'
-                        : 'bg-slate-100 text-slate-700';
-                  const statusKind = classifySettlementStatus(tx.settlementStatus);
-                  const statusClass = statusKind === 'success'
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : statusKind === 'pending'
-                      ? 'bg-amber-100 text-amber-800'
-                      : statusKind === 'warning'
-                        ? 'bg-orange-100 text-orange-800'
-                        : statusKind === 'danger'
-                          ? 'bg-red-100 text-red-700'
-                          : 'bg-slate-100 text-slate-700';
                   const digestUrl = explorerTxUrl(tx.txDigest);
                   return (
                     <tr key={tx.transactionId} className="border-b border-slate-100 hover:bg-slate-50">
                       <td className="p-4 font-mono font-medium text-slate-900 break-all">{tx.customerId}</td>
                       <td className="p-4">
-                        <span className={`px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${typeClass}`}>
+                        <StatusBadge
+                          tone={transactionTypeTone(tx.type)}
+                          className={tx.type === 'REDEEM' ? 'rounded px-2 bg-purple-100 text-purple-700' : 'rounded px-2'}
+                        >
                           {transactionTypeLabel(tx.type)}
-                        </span>
+                        </StatusBadge>
                       </td>
                       <td className="p-4 font-semibold whitespace-nowrap">{creditAmount(tx.type, tx.points)}</td>
                       <td className="p-4 text-xs text-slate-600">{tx.appliedTier ?? '-'}</td>
                       <td className="p-4 font-mono text-xs text-slate-600 break-all">{tx.orderId || '-'}</td>
                       <td className="p-4 font-mono text-xs text-slate-600">{tx.chainSeq ?? '-'}</td>
                       <td className="p-4">
-                        <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 whitespace-nowrap">
+                        <StatusBadge tone="neutral" className="rounded px-2 font-medium">
                           {tx.settlementMode}
-                        </span>
+                        </StatusBadge>
                       </td>
                       <td className="p-4">
-                        <span
-                          title={tx.lastError ?? undefined}
-                          className={`px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${statusClass}`}
-                        >
-                          {settlementLabel(tx.settlementStatus)}
+                        <span title={tx.lastError ?? undefined} className="inline-flex">
+                          <StatusBadge tone={settlementTone(tx.settlementStatus)} className="rounded px-2">
+                            {settlementLabel(tx.settlementStatus)}
+                          </StatusBadge>
                         </span>
                         {tx.lastError && <span className="ml-2 text-[10px] text-red-700 font-medium">⚠ {tx.lastError.slice(0, 50)}</span>}
                       </td>
@@ -551,7 +528,7 @@ function MerchantHistoryView({ token }: { token: string | null }) {
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
         <div>
-          Trang <strong>{page + 1}</strong> / {totalPages} · Tổng {totalElements} giao dịch
+          Trang <strong>{page + 1}</strong> / {totalPages} · Tổng {formatNumber(totalElements)} giao dịch
         </div>
         <div className="flex gap-2">
           <button
