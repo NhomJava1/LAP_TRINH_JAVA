@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { Check, LockKeyhole, LockKeyholeOpen, X } from 'lucide-react';
+import AdminGrantPlanModal, { AdminGrantPlanTarget } from '@/components/AdminGrantPlanModal';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { apiFetch } from '@/lib/api';
 import { tenantActionLabel, validateGasQuota } from '@/features/admin/contracts.mjs';
 
@@ -22,7 +25,9 @@ export default function AdminTenantManagementPage() {
   const [quotaInputs, setQuotaInputs] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [grantTarget, setGrantTarget] = useState<AdminGrantPlanTarget | null>(null);
 
   const loadTenants = async () => {
     setLoading(true);
@@ -161,6 +166,20 @@ export default function AdminTenantManagementPage() {
           <span>Mở khóa</span>
         </button>
       )}
+      <button
+        type="button"
+        onClick={() =>
+          setGrantTarget({
+            id: tenant.id,
+            name: tenant.name,
+            currentPlan: tenant.subscriptionPlan || 'STARTER',
+          })
+        }
+        disabled={busyId === tenant.id}
+        className="rounded-lg border border-teal-700 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 whitespace-nowrap"
+      >
+        Cấp gói
+      </button>
     </>
   );
 
@@ -173,19 +192,13 @@ export default function AdminTenantManagementPage() {
             Duyệt đăng ký mới, từ chối hoặc tạm khóa Tenant vi phạm.
           </p>
         </div>
-        <button
-          onClick={loadTenants}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
-        >
-          Làm mới
-        </button>
+        <div className="flex justify-end">
+          <RefreshButton onClick={loadTenants} loading={loading} />
+        </div>
       </div>
 
-      {error && (
-        <div role="alert" className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-          {error}
-        </div>
-      )}
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner tone="success" message={notice} onDismiss={() => setNotice(null)} />
 
       <div className="admin-tenant-list">
         {loading || tenants.length === 0 ? (
@@ -316,6 +329,18 @@ export default function AdminTenantManagementPage() {
         </>
         )}
       </div>
+
+      <AdminGrantPlanModal
+        key={grantTarget?.id ?? 'closed'}
+        tenant={grantTarget}
+        onClose={() => setGrantTarget(null)}
+        onSuccess={({ plan }) => {
+          const targetName = grantTarget?.name ?? '';
+          setGrantTarget(null);
+          setNotice(`Đã cấp gói ${plan} cho "${targetName}".`);
+          void loadTenants();
+        }}
+      />
     </div>
   );
 }

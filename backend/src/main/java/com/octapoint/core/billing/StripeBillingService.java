@@ -8,6 +8,8 @@ import com.octapoint.core.shared.ApiException;
 import com.octapoint.core.tenant.Tenant;
 import com.octapoint.core.tenant.TenantRepository;
 import com.octapoint.core.tenant.TenantService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,17 +17,21 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 @Service
 public class StripeBillingService {
 
+    private static final Logger log = LoggerFactory.getLogger(StripeBillingService.class);
     private static final Set<String> PLANS = Set.of("STARTER", "GROWTH", "ENTERPRISE");
     private static final Set<String> CHANGEABLE_STATUSES = Set.of("active", "trialing", "past_due");
-    private static final Set<String> TERMINAL_STATUSES = Set.of("canceled", "incomplete_expired");
+    private static final Set<String> TERMINAL_STATUSES = Set.of("canceled", "incomplete_expired", "ADMIN_GRANTED");
 
     private final StripeBillingProvider provider;
     private final StripeBillingProperties properties;
@@ -36,6 +42,7 @@ public class StripeBillingService {
     private final TenantRepository tenantRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
     private final ObjectMapper objectMapper;
+    private volatile Clock clock = Clock.systemUTC();
 
     public StripeBillingService(
             StripeBillingProvider provider,
@@ -56,6 +63,10 @@ public class StripeBillingService {
         this.tenantRepository = tenantRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
         this.objectMapper = objectMapper;
+    }
+
+    void setClock(Clock clock) {
+        this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
     @Transactional
@@ -91,7 +102,7 @@ public class StripeBillingService {
             }
             PlanChangeResult cached = deserializeResult(existingRecord.getResponseBody());
             return new PlanChangeResult(cached.plan(), cached.stripeSubscriptionId(), cached.status(),
-                    cached.checkoutSessionId(), cached.checkoutUrl(), false);
+                    cached.checkoutSessionId(), cached.checkoutUrl(), false, cached.checkoutExpiresAt());
         }
 
         StripeBillingAccount account = accounts.findById(lockedTenant.getId()).orElseGet(() -> {
@@ -99,11 +110,12 @@ public class StripeBillingService {
             created.setTenantId(lockedTenant.getId());
             return created;
         });
+        expirePendingCheckoutIfTimedOut(account);
         String status = account.getSubscriptionStatus();
         if (account.getStripeSubscriptionId() != null && CHANGEABLE_STATUSES.contains(status)) {
             if (plan.equals(account.getSubscriptionPlan())) {
                 PlanChangeResult result = new PlanChangeResult(plan, account.getStripeSubscriptionId(), status,
-                        account.getCheckoutSessionId(), account.getCheckoutUrl(), false);
+                        account.getCheckoutSessionId(), account.getCheckoutUrl(), false, null);
                 saveIdempotencyRecord(scopedRecordKey, lockedTenant.getId(), requestHash, result);
                 return result;
             }
@@ -116,7 +128,7 @@ public class StripeBillingService {
                 account.setSubscriptionStatus(updated.status());
                 accounts.save(account);
                 tenantService.updateSubscriptionPlan(lockedTenant.getId(), plan);
-                PlanChangeResult result = new PlanChangeResult(plan, updated.id(), updated.status(), null, null, true);
+                PlanChangeResult result = new PlanChangeResult(plan, updated.id(), updated.status(), null, null, true, null);
                 saveIdempotencyRecord(scopedRecordKey, lockedTenant.getId(), requestHash, result);
                 return result;
             } catch (StripeJavaBillingProvider.StripeProviderException e) {
@@ -130,7 +142,7 @@ public class StripeBillingService {
                         "Complete or expire the existing subscription checkout before choosing another plan");
             }
             PlanChangeResult result = new PlanChangeResult(plan, null, status,
-                    account.getCheckoutSessionId(), account.getCheckoutUrl(), false);
+                    account.getCheckoutSessionId(), account.getCheckoutUrl(), false, checkoutExpiresAtFor(account));
             saveIdempotencyRecord(scopedRecordKey, lockedTenant.getId(), requestHash, result);
             return result;
         }
@@ -157,8 +169,9 @@ public class StripeBillingService {
             account.setCheckoutUrl(session.url());
             account.setPendingPlan(plan);
             account.setSubscriptionStatus("CHECKOUT_PENDING");
-            accounts.save(account);
-            PlanChangeResult result = new PlanChangeResult(plan, null, "CHECKOUT_PENDING", session.id(), session.url(), true);
+            StripeBillingAccount saved = accounts.saveAndFlush(account);
+            PlanChangeResult result = new PlanChangeResult(plan, null, "CHECKOUT_PENDING",
+                    session.id(), session.url(), true, checkoutExpiresAtFor(saved));
             saveIdempotencyRecord(scopedRecordKey, lockedTenant.getId(), requestHash, result);
             return result;
         } catch (StripeJavaBillingProvider.StripeProviderException e) {
@@ -170,16 +183,26 @@ public class StripeBillingService {
         return provider.isConfigured();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String, Object> portalSummary(String tenantId) {
         Map<String, Object> summary = new LinkedHashMap<>();
         StripeBillingAccount account = accounts.findById(tenantId).orElse(null);
+        if (account != null && isPendingCheckoutTimedOut(account)) {
+            if (tenantRepository.findByIdForUpdate(tenantId).isPresent()) {
+                account = accounts.findById(tenantId).orElse(null);
+                if (account != null) {
+                    expirePendingCheckoutIfTimedOut(account);
+                }
+            }
+        }
         summary.put("provider", provider.isConfigured() ? "STRIPE" : "UNAVAILABLE");
         summary.put("subscriptionPlan", account != null ? account.getSubscriptionPlan() : "STARTER");
         summary.put("subscriptionStatus", account != null ? account.getSubscriptionStatus() : "NOT_SUBSCRIBED");
         summary.put("pendingPlan", account != null ? account.getPendingPlan() : null);
         summary.put("checkoutSessionId", account != null ? account.getCheckoutSessionId() : null);
         summary.put("checkoutUrl", account != null ? account.getCheckoutUrl() : null);
+        summary.put("checkoutExpiresAt", checkoutExpiresAtFor(account));
+        summary.put("checkoutTimeoutSeconds", properties.effectiveCheckoutTimeoutSeconds());
         summary.put("currentPeriodStart", account != null ? account.getCurrentPeriodStart() : null);
         summary.put("currentPeriodEnd", account != null ? account.getCurrentPeriodEnd() : null);
         summary.put("cancelAtPeriodEnd", account != null && account.isCancelAtPeriodEnd());
@@ -189,6 +212,64 @@ public class StripeBillingService {
         summary.put("payments", payments.findTop10ByTenantIdOrderByCreatedAtDesc(tenantId).stream()
                 .map(this::paymentSummary).toList());
         return summary;
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> findTimedOutPendingTenantIds() {
+        Instant cutoff = clock.instant().minusSeconds(properties.effectiveCheckoutTimeoutSeconds());
+        return accounts.findBySubscriptionStatusAndUpdatedAtBefore("CHECKOUT_PENDING", cutoff).stream()
+                .map(StripeBillingAccount::getTenantId)
+                .toList();
+    }
+
+    @Transactional
+    public boolean expirePendingCheckoutForTenant(String tenantId) {
+        if (tenantRepository.findByIdForUpdate(tenantId).isEmpty()) {
+            return false;
+        }
+        StripeBillingAccount account = accounts.findById(tenantId).orElse(null);
+        return account != null && expirePendingCheckoutIfTimedOut(account);
+    }
+
+    private Instant checkoutExpiresAtFor(StripeBillingAccount account) {
+        if (account == null || !"CHECKOUT_PENDING".equals(account.getSubscriptionStatus())
+                || account.getUpdatedAt() == null) {
+            return null;
+        }
+        return account.getUpdatedAt().plusSeconds(properties.effectiveCheckoutTimeoutSeconds());
+    }
+
+    private boolean isPendingCheckoutTimedOut(StripeBillingAccount account) {
+        Instant expiresAt = checkoutExpiresAtFor(account);
+        return expiresAt != null && !expiresAt.isAfter(clock.instant());
+    }
+
+    private boolean expirePendingCheckoutIfTimedOut(StripeBillingAccount account) {
+        if (!isPendingCheckoutTimedOut(account)) {
+            return false;
+        }
+        String expiredSessionId = account.getCheckoutSessionId();
+        if (expiredSessionId != null && !expiredSessionId.isBlank()) {
+            StripeBillingProvider.CheckoutExpirationOutcome outcome = provider.expireCheckoutSession(expiredSessionId);
+            if (outcome == StripeBillingProvider.CheckoutExpirationOutcome.ALREADY_COMPLETED) {
+                log.info("Skipping auto-cancel for Stripe checkout session {} on tenant {} because Stripe reports it already completed",
+                        expiredSessionId, account.getTenantId());
+                return false;
+            }
+            if (outcome == StripeBillingProvider.CheckoutExpirationOutcome.PROVIDER_ERROR) {
+                log.warn("Deferring auto-cancel for Stripe checkout session {} on tenant {} due to provider error",
+                        expiredSessionId, account.getTenantId());
+                return false;
+            }
+        }
+        account.setCheckoutUrl(null);
+        account.setCheckoutSessionId(null);
+        account.setPendingPlan(null);
+        account.setSubscriptionStatus(account.getStripeSubscriptionId() == null ? "NOT_SUBSCRIBED" : "canceled");
+        accounts.saveAndFlush(account);
+        log.info("Auto-canceled unpaid Stripe checkout session {} for tenant {} after {}s timeout",
+                expiredSessionId, account.getTenantId(), properties.effectiveCheckoutTimeoutSeconds());
+        return true;
     }
 
     private Map<String, Object> invoiceSummary(StripeBillingInvoice invoice) {
@@ -268,6 +349,7 @@ public class StripeBillingService {
             String status,
             String checkoutSessionId,
             String checkoutUrl,
-            boolean changed) {
+            boolean changed,
+            Instant checkoutExpiresAt) {
     }
 }

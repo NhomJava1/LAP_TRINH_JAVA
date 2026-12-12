@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { apiFetch } from '@/lib/api';
 import { normalizeOfflineBatch, normalizeOfflineSnapshot, offlineResultTone } from '@/features/offline/contracts.mjs';
 import { useAuthStore } from '@/store/autoStore';
@@ -172,24 +174,20 @@ export default function MerchantOfflinePosPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="space-y-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">POS Offline-First & Đồng bộ Lô</h1>
           <p className="text-sm text-slate-500 mt-1">
             Cấp Balance Snapshot có chữ ký cho quầy POS/Arcade và đối soát batch giao dịch ngoại tuyến khi có mạng trở lại.
           </p>
         </div>
-        <button
-          onClick={loadAll}
-          disabled={loading || busy}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
-        >
-          Làm mới
-        </button>
+        <div className="flex justify-end">
+          <RefreshButton onClick={loadAll} loading={loading} disabled={busy} />
+        </div>
       </div>
 
-      {error && <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
-      {message && <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
 
       {isOwner && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

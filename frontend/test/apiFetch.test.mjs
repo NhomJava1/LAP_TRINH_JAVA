@@ -121,3 +121,43 @@ test('apiFetch throws ApiError with HTTP code for non-JSON error body', async ()
     globalThis.fetch = originalFetch;
   }
 });
+
+test('apiFetch deduplicates concurrent identical GETs without caching across sequential calls or POSTs', async () => {
+  const originalFetch = globalThis.fetch;
+  let fetchCount = 0;
+  try {
+    globalThis.fetch = async (input, init) => {
+      fetchCount += 1;
+      await new Promise((r) => setTimeout(r, 15));
+      return new Response(JSON.stringify({ n: fetchCount, method: init?.method ?? 'GET' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+    const apiFetch = createApiFetcher({
+      baseUrl: 'https://core.example.test',
+      getToken: () => 'jwt-123',
+      onUnauthorized: () => {},
+    });
+
+    // Two concurrent identical GET requests share 1 network call
+    const [a, b] = await Promise.all([apiFetch('/api/portal/dashboard'), apiFetch('/api/portal/dashboard')]);
+    assert.equal(fetchCount, 1);
+    assert.equal(a.n, 1);
+    assert.equal(b.n, 1);
+
+    // Sequential GET after completion issues a fresh call (no stale cache)
+    const c = await apiFetch('/api/portal/dashboard');
+    assert.equal(fetchCount, 2);
+    assert.equal(c.n, 2);
+
+    // Concurrent POSTs are never deduplicated
+    await Promise.all([
+      apiFetch('/api/portal/transactions/issue', { method: 'POST', body: '{}' }),
+      apiFetch('/api/portal/transactions/issue', { method: 'POST', body: '{}' }),
+    ]);
+    assert.equal(fetchCount, 4);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

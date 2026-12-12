@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { apiFetch } from '@/lib/api';
 import { formatPoints } from '@/lib/formatters.mjs';
 import { collectAnalyticsPanels, formatDailyDate, redemptionRateLabel } from '@/features/analytics/contracts.mjs';
@@ -45,7 +47,7 @@ export default function AdminAnalyticsPage() {
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
   const [billing, setBilling] = useState<ReturnType<typeof normalizeAdminBillingOverview> | null>(null);
-  const [, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadData = useCallback(() => {
@@ -86,22 +88,19 @@ export default function AdminAnalyticsPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="space-y-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Analytics &amp; Cảnh báo hệ thống (Admin)</h1>
           <p className="text-sm text-slate-500 mt-1">
             Lưu lượng điểm toàn hệ thống, tỷ lệ quy đổi và các giao dịch bất thường.
           </p>
         </div>
-        <button
-          onClick={loadData}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
-        >
-          Làm mới
-        </button>
+        <div className="flex justify-end">
+          <RefreshButton onClick={loadData} loading={loading} />
+        </div>
       </div>
 
-      {error && <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm">{error}</div>}
+      <FeedbackBanner tone="warning" message={error} onDismiss={() => setError(null)} />
 
       {analytics && (
         <>

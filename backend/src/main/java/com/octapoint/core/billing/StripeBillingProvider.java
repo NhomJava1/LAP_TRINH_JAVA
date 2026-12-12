@@ -19,6 +19,16 @@ public interface StripeBillingProvider {
 
     SubscriptionState changeSubscriptionPlan(String subscriptionId, String priceId, String idempotencyKey);
 
+    default CheckoutExpirationOutcome expireCheckoutSession(String sessionId) {
+        return CheckoutExpirationOutcome.EXPIRED;
+    }
+
+    enum CheckoutExpirationOutcome {
+        EXPIRED,
+        ALREADY_COMPLETED,
+        PROVIDER_ERROR
+    }
+
     record CheckoutSession(String id, String url, String status, Long expiresAtEpochSeconds) {
     }
 

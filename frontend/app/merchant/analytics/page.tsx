@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { apiFetch } from '@/lib/api';
 import { formatPoints } from '@/lib/formatters.mjs';
 import { collectAnalyticsPanels, formatDailyDate, redemptionRateLabel } from '@/features/analytics/contracts.mjs';
@@ -141,32 +143,20 @@ export default function MerchantAnalyticsPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+      <div className="space-y-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Phân tích Điểm &amp; Cảnh báo Gian lận (FR-19 &amp; FR-22)</h1>
           <p className="text-sm text-slate-500 mt-1">
             Theo dõi xu hướng phát hành / đổi điểm theo ngày, khách hàng nổi bật và xử lý giao dịch bất thường.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadPanels()}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50"
-        >
-          Làm mới
-        </button>
+        <div className="flex justify-end">
+          <RefreshButton onClick={() => void loadPanels()} loading={loading} />
+        </div>
       </div>
 
-      {message && (
-        <div role="status" className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm">
-          {message}
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-          {error}
-        </div>
-      )}
+      <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       {analytics && (
         <>

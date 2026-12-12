@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { API_BASE, apiFetch } from '@/lib/api';
 import { formatPoints, formatUtcTimestamp } from '@/lib/formatters.mjs';
 import { connectAuthenticatedSse } from '@/lib/sseClient.mjs';
@@ -214,16 +216,16 @@ function MerchantHistoryView({ token }: { token: string | null }) {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+      <div className="space-y-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Lịch sử Giao dịch &amp; Số dư Khách hàng</h1>
           <p className="text-sm text-slate-500 mt-1">
             Theo dõi sổ cái PostgreSQL bất biến và liên kết kiểm chứng Sui Testnet Explorer.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span
-            className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+            className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap ${
               sseConnected
                 ? 'bg-emerald-100 text-emerald-700'
                 : 'bg-slate-200 text-slate-600'
@@ -231,26 +233,17 @@ function MerchantHistoryView({ token }: { token: string | null }) {
           >
             {sseConnected ? '● Live SSE Connected' : '○ SSE Offline'}
           </span>
-          <button
-            type="button"
-            onClick={() => loadData(appliedFilter)}
-            className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium hover:bg-slate-50"
-          >
-            Làm mới trạng thái
-          </button>
+          <RefreshButton
+            onClick={() => void loadData(appliedFilter)}
+            loading={loading}
+            label="Làm mới trạng thái"
+            className="sm:px-4 sm:py-2"
+          />
         </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-          {error}
-        </div>
-      )}
-      {sseWarning && (
-        <div role="status" className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm">
-          {sseWarning}
-        </div>
-      )}
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner tone="warning" message={sseWarning} />
 
       {/* Customer Balances */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">

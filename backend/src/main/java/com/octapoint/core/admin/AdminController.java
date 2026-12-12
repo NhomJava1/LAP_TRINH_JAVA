@@ -157,6 +157,25 @@ public class AdminController {
         return ResponseEntity.ok(res);
     }
 
+    @PatchMapping("/api/admin/tenants/{id}/plan")
+    public ResponseEntity<Map<String, Object>> updateTenantPlan(
+            @PathVariable String id,
+            @RequestBody UpdateTenantPlanRequest body,
+            HttpServletRequest request) {
+        PortalPrincipal admin = requireAdminPrincipal(request);
+        AdminBillingService.GrantPlanResult result = adminBillingService.grantSubscriptionPlan(
+                id,
+                body != null ? body.plan() : null,
+                body != null ? body.reason() : null,
+                admin.email());
+        Map<String, Object> res = toTenantDto(result.tenant());
+        res.put("previousPlan", result.previousPlan());
+        res.put("subscriptionStatus", result.subscriptionStatus());
+        res.put("reason", result.reason());
+        res.put("grantedBy", admin.email());
+        return ResponseEntity.ok(res);
+    }
+
     @GetMapping("/api/admin/settlements")
     public ResponseEntity<List<Map<String, Object>>> listSettlements(
             @RequestParam(required = false) String status,
@@ -349,6 +368,9 @@ public class AdminController {
     }
 
     public record UpdateGasQuotaRequest(Long gasQuotaMist) {
+    }
+
+    public record UpdateTenantPlanRequest(String plan, String reason) {
     }
 
     public record ReviewAnomalyRequest(String action, String reason, Long expectedVersion) {

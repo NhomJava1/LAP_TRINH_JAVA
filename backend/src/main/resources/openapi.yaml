@@ -2058,6 +2058,34 @@ paths:
                 type: object
                 additionalProperties: true
 
+  /api/admin/tenants/{id}/plan:
+    patch:
+      tags: [Admin API]
+      summary: Admin cấp hoặc chuyển đổi gói cước trực tiếp cho Tenant
+      operationId: updateAdminTenantPlan
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAdminTenantPlanRequest'
+      responses:
+        '200':
+          description: Cấp gói cước thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
   /api/admin/settlements:
     get:
       tags: [Admin API]
@@ -3241,6 +3269,18 @@ components:
           type: integer
           format: int64
           minimum: 0
+
+    UpdateAdminTenantPlanRequest:
+      type: object
+      required:
+        - plan
+      properties:
+        plan:
+          type: string
+          enum: [STARTER, GROWTH, ENTERPRISE]
+        reason:
+          type: string
+          maxLength: 300
 
     ReviewAnomalyRequest:
       type: object

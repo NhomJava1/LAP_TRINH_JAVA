@@ -2,9 +2,14 @@
 
 import Link from 'next/link';
 import { FormEvent, useState } from 'react';
+import { Camera } from 'lucide-react';
+import { QrScannerModal } from '@/components/QrScannerModal';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { extractOpqrToken } from '@/features/rewards/contracts.mjs';
 import { ApiError, apiFetch } from '@/lib/api';
 import { isDefinitiveRejection, planSubmission } from '@/features/credits/pendingOperation.mjs';
 import { useAuthStore } from '@/store/autoStore';
+import { toast } from '@/store/toastStore';
 
 type TransactionKind = 'issue' | 'redeem';
 
@@ -55,6 +60,7 @@ export default function MerchantTransactionsPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [qrToken, setQrToken] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verified, setVerified] = useState<VerifiedMember | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
@@ -62,19 +68,19 @@ export default function MerchantTransactionsPage() {
   const isOwner = role === 'MERCHANT';
   const canTransact = isOwner && tenantStatus === 'APPROVED';
 
-  const verifyMemberQr = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const verifyTokenValue = async (rawToken: string) => {
     setVerifyError(null);
     setVerified(null);
-    if (!qrToken.trim()) {
-      setVerifyError('Nhập hoặc quét mã QR thành viên (OPQR1...).');
+    const extracted = extractOpqrToken(rawToken);
+    if (!extracted.ok) {
+      setVerifyError(extracted.error ?? 'Nhập hoặc quét mã QR thành viên (OPQR1...).');
       return;
     }
     setVerifying(true);
     try {
       const member = await apiFetch<VerifiedMember>('/api/portal/customer-qr/verify', {
         method: 'POST',
-        body: JSON.stringify({ qrToken: qrToken.trim() }),
+        body: JSON.stringify({ qrToken: extracted.value }),
       });
       setVerified(member);
       setCustomerId(member.customerId);
@@ -86,6 +92,11 @@ export default function MerchantTransactionsPage() {
     } finally {
       setVerifying(false);
     }
+  };
+
+  const verifyMemberQr = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await verifyTokenValue(qrToken);
   };
 
   const sendTransaction = async (transaction: PendingTransaction) => {
@@ -116,6 +127,16 @@ export default function MerchantTransactionsPage() {
       setPending(null);
       setOrderId('');
       setValue('');
+      const pts = response.pointsIssued ?? response.pointsRedeemed ?? 0;
+      if (response.status === 'HELD') {
+        toast.warning(`Giao dịch đang bị tạm giữ để kiểm tra an toàn (${pts.toLocaleString('vi-VN')} điểm).`);
+      } else {
+        toast.success(
+          transaction.kind === 'issue'
+            ? `Đã cấp ${pts.toLocaleString('vi-VN')} điểm thành công.`
+            : `Đã đổi ${pts.toLocaleString('vi-VN')} điểm thành công.`,
+        );
+      }
     } catch (requestError) {
       const status = requestError instanceof ApiError ? requestError.status : undefined;
       if (isDefinitiveRejection(status)) {
@@ -212,13 +233,29 @@ export default function MerchantTransactionsPage() {
           >
             {verifying ? 'Đang xác minh…' : 'Xác minh QR'}
           </button>
+          <button
+            type="button"
+            disabled={verifying}
+            onClick={() => setScannerOpen(true)}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-teal-700 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-800 transition hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Camera className="h-4 w-4" />
+            <span>Quét QR Camera</span>
+          </button>
         </form>
 
-        {verifyError && (
-          <div role="alert" className="mt-3 min-w-0 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            {verifyError}
-          </div>
-        )}
+        <QrScannerModal
+          open={scannerOpen}
+          title="Quét QR Thành viên (OPQR1)"
+          hint="Đưa mã QR động trên màn hình điện thoại khách hàng vào khung quét."
+          onDetected={(raw) => {
+            setQrToken(raw);
+            void verifyTokenValue(raw);
+          }}
+          onClose={() => setScannerOpen(false)}
+        />
+
+        <FeedbackBanner tone="error" message={verifyError} onDismiss={() => setVerifyError(null)} className="mt-3" />
 
         {verified && (
           <div role="status" aria-live="polite" className="mt-4 min-w-0 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
@@ -332,11 +369,7 @@ export default function MerchantTransactionsPage() {
             </label>
           </fieldset>
 
-          {error && (
-            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-              {error}
-            </div>
-          )}
+          <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
           <button
             type="submit"

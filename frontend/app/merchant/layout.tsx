@@ -157,10 +157,6 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
           </nav>
         </div>
         <div className="sidebar-bottom">
-          <div className={`sidebar-status ${accountStatus.className}`}>
-            <span className="status-dot" />
-            <span>{accountStatus.label}</span>
-          </div>
           <button type="button" onClick={handleLogout} className="portal-logout">
             <LogOut size={16} aria-hidden="true" />
             <span>Đăng xuất</span>
@@ -226,7 +222,7 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
                 </nav>
               </div>
             </div>
-            <Link href="/" className="brand" aria-label="OctaPoint trang chủ">
+            <Link href="/merchant" className="brand" aria-label="OctaPoint trang chủ">
               <BrandMark />
               <span>OctaPoint</span>
             </Link>

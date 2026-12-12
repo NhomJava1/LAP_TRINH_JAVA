@@ -1,7 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Camera } from 'lucide-react';
 import { QrCodeSvg } from '@/components/QrCodeSvg';
+import { QrScannerModal } from '@/components/QrScannerModal';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
 import { apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/autoStore';
 import { buildBrandingPayload, buildRewardPayload, normalizeVoucherCode, validateBrandColor, validateStoreSlug } from '@/features/rewards/contracts.mjs';
@@ -24,6 +27,7 @@ export default function MerchantRewardsPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [modal, setModal] = useState(false);
+  const [voucherScannerOpen, setVoucherScannerOpen] = useState(false);
   const readOnly = role !== 'MERCHANT';
 
   const load = useCallback(async () => {
@@ -101,8 +105,8 @@ export default function MerchantRewardsPage() {
 
   return <div className="mx-auto max-w-6xl min-w-0 space-y-7">
     <header className="min-w-0 border-b border-slate-200 pb-5"><p className="text-sm font-semibold text-teal-800">Cổng cửa hàng / Loyalty</p><h1 className="mt-1 text-2xl font-bold text-slate-950 sm:text-3xl">Kho quà &amp; QR Quầy</h1><p className="mt-2 text-sm text-slate-600">Quản lý thương hiệu, quà đổi điểm và voucher tại quầy.</p></header>
-    {message && <div role="status" className="break-words rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{message}</div>}
-    {error && <div role="alert" className="break-words rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{error}</div>}
+    <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
+    <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
     {loading ? <p className="text-sm text-slate-500">Đang tải dữ liệu…</p> : <>
       <section className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,0.7fr)]">
         <form onSubmit={saveBranding} className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
@@ -114,7 +118,8 @@ export default function MerchantRewardsPage() {
         </form>
         <aside className="min-w-0 space-y-4 rounded-xl border border-teal-200 bg-gradient-to-br from-teal-50 to-white p-4 sm:p-6"><div><h2 className="text-lg font-semibold text-slate-950">QR tại quầy</h2><p className="mt-1 text-sm text-slate-600">Khách quét để mở trang loyalty cửa hàng.</p></div><button type="button" disabled={!storeUrl} onClick={() => setModal(true)} className="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">In QR Quầy</button></aside>
       </section>
-      <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"><h2 className="text-lg font-semibold text-slate-950">Đổi voucher tại quầy</h2><p className="mt-1 text-sm text-slate-600">Nhập mã OP-XXXX-XXXX từ khách hàng.</p><form onSubmit={redeemVoucher} className="mt-4 flex min-w-0 flex-col gap-2 sm:flex-row"><input className={`${field} sm:flex-1`} value={code} onChange={(e) => setCode(e.target.value)} placeholder="OP-ABCD-2345" aria-label="Mã voucher" /><button disabled={busy || readOnly} className="shrink-0 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Đang xử lý…' : 'Xác nhận đổi'}</button></form></section>
+      <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"><h2 className="text-lg font-semibold text-slate-950">Đổi voucher tại quầy</h2><p className="mt-1 text-sm text-slate-600">Nhập hoặc quét mã OP-XXXX-XXXX từ khách hàng.</p><form onSubmit={redeemVoucher} className="mt-4 flex min-w-0 flex-col gap-2 sm:flex-row"><input className={`${field} sm:flex-1`} value={code} onChange={(e) => setCode(e.target.value)} placeholder="OP-ABCD-2345" aria-label="Mã voucher" /><button disabled={busy || readOnly} className="shrink-0 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Đang xử lý…' : 'Xác nhận đổi'}</button><button type="button" disabled={busy || readOnly} onClick={() => setVoucherScannerOpen(true)} className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-teal-700 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"><Camera className="h-4 w-4" /><span>Quét QR</span></button></form></section>
+      <QrScannerModal open={voucherScannerOpen} title="Quét QR Voucher (OP-XXXX-XXXX)" hint="Đưa mã QR voucher từ ví khách hàng vào khung quét." onDetected={(raw) => { setCode(raw.trim().toUpperCase()); }} onClose={() => setVoucherScannerOpen(false)} />
       <section className="min-w-0 space-y-4"><div><h2 className="text-lg font-semibold text-slate-950">Danh mục quà thưởng</h2><p className="mt-1 text-sm text-slate-600">Tồn kho có thể để trống để không giới hạn.</p></div>
         <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]">
           <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">

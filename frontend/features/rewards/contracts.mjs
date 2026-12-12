@@ -30,6 +30,21 @@ export function normalizeVoucherCode(code) {
   return { ok: true, value: trimmed, error: null };
 }
 
+export function extractOpqrToken(raw) {
+  if (raw === null || raw === undefined) {
+    return { ok: false, error: 'OPQR1 token is required', value: '' };
+  }
+  const trimmed = String(raw).trim();
+  if (!trimmed) {
+    return { ok: false, error: 'OPQR1 token cannot be empty', value: '' };
+  }
+  const match = trimmed.match(/OPQR1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_=+/])/);
+  if (!match) {
+    return { ok: false, error: 'Mã QR không đúng định dạng thành viên OPQR1.', value: trimmed };
+  }
+  return { ok: true, value: match[0], error: null };
+}
+
 export function buildRewardPayload(data) {
   const payload = {};
   if (data.title !== undefined) payload.title = data.title;

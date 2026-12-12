@@ -1,7 +1,14 @@
 server:
   port: 8080
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,text/html,text/xml,text/plain,text/css,application/javascript,text/csv
 
 spring:
+  threads:
+    virtual:
+      enabled: true
   profiles:
     default: local
   application:
@@ -24,6 +31,12 @@ spring:
     hibernate:
       ddl-auto: update
     show-sql: ${JPA_SHOW_SQL:false}
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
 
   h2:
     console:
@@ -95,6 +108,9 @@ app:
       starter-price-id: ${STRIPE_PRICE_STARTER:}
       growth-price-id: ${STRIPE_PRICE_GROWTH:}
       enterprise-price-id: ${STRIPE_PRICE_ENTERPRISE:}
+      checkout-timeout-seconds: ${STRIPE_CHECKOUT_TIMEOUT_SECONDS:300}
+      checkout-cleanup-worker-enabled: ${STRIPE_CHECKOUT_CLEANUP_WORKER_ENABLED:true}
+      checkout-cleanup-poll-interval-ms: ${STRIPE_CHECKOUT_CLEANUP_POLL_INTERVAL_MS:30000}
 
 springdoc:
   swagger-ui:

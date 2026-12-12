@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
 import { ApiError, apiFetch } from '@/lib/api';
 import { useAuthStore } from '@/store/autoStore';
 import {
@@ -231,8 +232,8 @@ export default function MerchantCampaignsPage() {
         </div>
       </header>
 
-      {message && <div role="status" className="border-l-4 border-emerald-600 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{message}</div>}
-      {error && <div role="alert" className="border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm text-rose-900">{error}</div>}
+      <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       <section className="grid gap-7 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.8fr)]">
         <div className="min-w-0">
