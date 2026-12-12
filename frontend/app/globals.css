@@ -2306,7 +2306,30 @@
     }
   }
 
+  @media (max-width: 1023px) {
+    .merchant-portal .portal-sidebar {
+      display: none;
+    }
+
+    .merchant-portal .portal-workspace {
+      width: 100%;
+      margin-left: 0;
+    }
+
+    .merchant-portal .topbar-menu-btn {
+      display: grid;
+    }
+  }
+
   @media (min-width: 1024px) {
+    .merchant-portal .topbar-menu-btn {
+      display: none;
+    }
+
+    .merchant-portal .portal-nav-menu {
+      display: none !important;
+    }
+
     .admin-drawer,
     .admin-drawer.open {
       display: none;
