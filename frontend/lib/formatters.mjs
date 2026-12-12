@@ -26,14 +26,39 @@ export function formatCurrencyMinor(minorAmount, currency = 'VND') {
   }
 }
 
-export function formatPoints(value) {
+export function formatNumber(value, fallback = '0') {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return new Intl.NumberFormat('vi-VN').format(value);
+}
+
+export function formatPoints(value, suffix = 'điểm') {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-  return `${value.toLocaleString('vi-VN')} điểm`;
+  const formatted = new Intl.NumberFormat('vi-VN').format(value);
+  return suffix ? `${formatted} ${suffix}` : formatted;
 }
 
 export function formatVnd(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-  return `${value.toLocaleString('vi-VN')} VND`;
+  return `${new Intl.NumberFormat('vi-VN').format(value)} VND`;
+}
+
+export function formatDateTime(value, fallback = '—') {
+  if (value === null || value === undefined || value === '') return fallback;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return fallback;
+  return new Intl.DateTimeFormat('vi-VN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date);
+}
+
+export function formatDate(value, fallback = '—') {
+  if (value === null || value === undefined || value === '') return fallback;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return fallback;
+  return new Intl.DateTimeFormat('vi-VN', {
+    dateStyle: 'medium',
+  }).format(date);
 }
 
 export function formatUtcTimestamp(iso) {
