@@ -126,7 +126,24 @@ public class GovernanceService {
         tenantService.getTenant(tenantId);
         Map<String, TenantModule> persisted = moduleRepository.findByTenantId(tenantId).stream()
                 .collect(Collectors.toMap(TenantModule::getModuleCode, m -> m));
+        return buildModuleDtos(tenantId, persisted);
+    }
 
+    public List<Map<String, Object>> listAllTenantsModules(String tenantFilter) {
+        if (tenantFilter != null && !tenantFilter.isBlank()) {
+            return listTenantModules(tenantFilter.trim());
+        }
+        Map<String, Map<String, TenantModule>> byTenant = new LinkedHashMap<>();
+        for (TenantModule mod : moduleRepository.findAll()) {
+            byTenant.computeIfAbsent(mod.getTenantId(), k -> new LinkedHashMap<>())
+                    .put(mod.getModuleCode(), mod);
+        }
+        return tenantService.listTenants().stream()
+                .flatMap(t -> buildModuleDtos(t.getId(), byTenant.getOrDefault(t.getId(), Map.of())).stream())
+                .toList();
+    }
+
+    private List<Map<String, Object>> buildModuleDtos(String tenantId, Map<String, TenantModule> persisted) {
         return CATALOG.stream().map(item -> {
             TenantModule mod = persisted.get(item.code());
             Map<String, Object> dto = new LinkedHashMap<>();
@@ -144,15 +161,6 @@ public class GovernanceService {
             dto.put("updatedAt", mod != null && mod.getUpdatedAt() != null ? mod.getUpdatedAt().toString() : null);
             return dto;
         }).toList();
-    }
-
-    public List<Map<String, Object>> listAllTenantsModules(String tenantFilter) {
-        if (tenantFilter != null && !tenantFilter.isBlank()) {
-            return listTenantModules(tenantFilter.trim());
-        }
-        return tenantService.listTenants().stream()
-                .flatMap(t -> listTenantModules(t.getId()).stream())
-                .toList();
     }
 
     @Transactional

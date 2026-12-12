@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   validateStoreSlug,
   normalizeVoucherCode,
+  extractOpqrToken,
   buildRewardPayload,
   validateBrandColor,
   buildBrandingPayload,
@@ -49,4 +50,22 @@ test('buildBrandingPayload includes only defined fields', () => {
   assert.deepEqual(buildBrandingPayload({}), {});
   assert.deepEqual(buildBrandingPayload({ slug: 'shop', brandColor: '#0f766e', logoUrl: 'https://img' }), { slug: 'shop', brandColor: '#0f766e', logoUrl: 'https://img' });
   assert.deepEqual(buildBrandingPayload({ slug: undefined, brandColor: '#123456' }), { brandColor: '#123456' });
+});
+
+test('extractOpqrToken extracts and validates OPQR1 tokens cleanly', () => {
+  assert.equal(extractOpqrToken(null).ok, false);
+  assert.equal(extractOpqrToken('').ok, false);
+  assert.equal(extractOpqrToken('OP-ABCD-1234').ok, false);
+  assert.deepEqual(
+    extractOpqrToken('  OPQR1.dGVuXzEyMyr.c2lnXzQ1Ng==  ').ok,
+    false,
+  );
+  assert.deepEqual(
+    extractOpqrToken('  OPQR1.dGVuXzEyM3wweDA.c2lnXzQ1Ng_-  '),
+    { ok: true, value: 'OPQR1.dGVuXzEyM3wweDA.c2lnXzQ1Ng_-', error: null },
+  );
+  assert.deepEqual(
+    extractOpqrToken('member:OPQR1.abc_123.xyz-789!'),
+    { ok: true, value: 'OPQR1.abc_123.xyz-789', error: null },
+  );
 });

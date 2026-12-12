@@ -1,8 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
 import { apiFetch } from '@/lib/api';
-import { buildRbacUpdatePayload, moduleStatusMeta, normalizeModuleRow } from '@/features/governance/contracts.mjs';
+import {
+  buildRbacUpdatePayload,
+  moduleStatusMeta,
+  normalizeModuleRow,
+  presentModuleForMerchant,
+} from '@/features/governance/contracts.mjs';
 
 interface TenantItem {
   id: string;
@@ -150,8 +156,8 @@ export default function AdminModulesAndRbacPage() {
         </div>
       </div>
 
-      {error && <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
-      {message && <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
 
       {loading ? (
         <div className="text-sm text-slate-500">Đang tải danh sách module & phân quyền...</div>
@@ -168,15 +174,15 @@ export default function AdminModulesAndRbacPage() {
               ) : (
                 modules.map((m) => {
                   const meta = moduleStatusMeta(m.status);
+                  const view = presentModuleForMerchant(m);
                   const tenantId = m.tenantId ?? selectedTenantId;
                   return (
                     <article key={`${tenantId}-${m.moduleCode}-card`} className="p-4 space-y-2.5 min-w-0">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="font-medium text-slate-900 break-words">
-                            {m.displayName} ({m.moduleCode})
-                          </div>
-                          <div className="text-xs text-slate-600 break-words">{m.tenantName ?? tenantId}</div>
+                          <div className="font-semibold text-slate-900 break-words">{view.title}</div>
+                          <div className="font-mono text-[11px] text-slate-400 break-all">{m.moduleCode}</div>
+                          <div className="text-xs text-slate-600 break-words mt-0.5">{m.tenantName ?? tenantId}</div>
                           <div className="text-xs font-mono text-slate-400 break-all">{tenantId}</div>
                         </div>
                         <span
@@ -193,7 +199,7 @@ export default function AdminModulesAndRbacPage() {
                           {meta.label}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-500 break-words">{m.description}</p>
+                      <p className="text-xs text-slate-600 break-words">{view.summary}</p>
                       <div className="text-xs font-mono text-slate-500 break-all">
                         Sui Object: {m.suiPolicyObjectId ?? m.suiCapObjectId ?? '-'}
                       </div>
@@ -246,6 +252,7 @@ export default function AdminModulesAndRbacPage() {
                   ) : (
                     modules.map((m) => {
                       const meta = moduleStatusMeta(m.status);
+                      const view = presentModuleForMerchant(m);
                       const tenantId = m.tenantId ?? selectedTenantId;
                       return (
                         <tr key={`${tenantId}-${m.moduleCode}`} className="hover:bg-slate-50">
@@ -254,8 +261,9 @@ export default function AdminModulesAndRbacPage() {
                             <div className="font-mono text-slate-400 break-all">{tenantId}</div>
                           </td>
                           <td className="py-2.5 px-4">
-                            <div className="font-medium text-slate-900">{m.displayName} ({m.moduleCode})</div>
-                            <div className="text-xs text-slate-500 max-w-md break-words">{m.description}</div>
+                            <div className="font-semibold text-slate-900">{view.title}</div>
+                            <div className="font-mono text-[11px] text-slate-400">{m.moduleCode}</div>
+                            <div className="text-xs text-slate-600 max-w-md break-words mt-0.5">{view.summary}</div>
                           </td>
                           <td className="py-2.5 px-4 text-xs">
                             <span

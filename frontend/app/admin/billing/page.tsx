@@ -1,8 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import AdminGrantPlanModal, { AdminGrantPlanTarget } from '@/components/AdminGrantPlanModal';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { apiFetch } from '@/lib/api';
-import { formatMinorCurrency, normalizeAdminBillingOverview } from '@/features/admin/contracts.mjs';
+import { formatMinorCurrency, normalizeAdminBillingOverview, subscriptionStatusLabel } from '@/features/admin/contracts.mjs';
 
 interface TenantBillingRow {
   tenantId: string;
@@ -23,6 +26,8 @@ export default function AdminBillingPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [grantTarget, setGrantTarget] = useState<AdminGrantPlanTarget | null>(null);
 
   const loadBilling = async () => {
     setLoading(true);
@@ -75,23 +80,20 @@ export default function AdminBillingPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Quản trị Gói cước & Doanh thu Stripe</h1>
           <p className="text-sm text-slate-500 mt-1">
             Tổng hợp doanh thu thực thu từ Stripe webhooks, hóa đơn và trạng thái gói dịch vụ từng Merchant.
           </p>
         </div>
-        <button
-          onClick={loadBilling}
-          disabled={loading}
-          className="shrink-0 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
-        >
-          Làm mới
-        </button>
+        <div className="flex justify-end">
+          <RefreshButton onClick={loadBilling} loading={loading} />
+        </div>
       </div>
 
-      {error && <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner tone="success" message={notice} onDismiss={() => setNotice(null)} />
 
       {loading || !overview ? (
         <div className="text-sm text-slate-500">Đang tải dữ liệu thanh toán...</div>
@@ -157,7 +159,17 @@ export default function AdminBillingPage() {
                     <dl className="grid grid-cols-2 gap-2.5 text-xs">
                       <div className="min-w-0">
                         <dt className="text-slate-500">Subscription</dt>
-                        <dd className="mt-0.5 font-medium text-slate-800 break-words">{row.subscriptionStatus}</dd>
+                        <dd className="mt-0.5 font-medium text-slate-800 break-words">
+                          <span
+                            className={
+                              row.subscriptionStatus === 'ADMIN_GRANTED'
+                                ? 'inline-block rounded bg-teal-100 px-2 py-0.5 font-semibold text-teal-800'
+                                : undefined
+                            }
+                          >
+                            {subscriptionStatusLabel(row.subscriptionStatus)}
+                          </span>
+                        </dd>
                       </div>
                       <div className="min-w-0">
                         <dt className="text-slate-500">Đã thu</dt>
@@ -170,13 +182,22 @@ export default function AdminBillingPage() {
                         <dd className="mt-0.5 font-mono text-slate-600 break-all">{row.latestInvoiceId ?? '-'}</dd>
                       </div>
                     </dl>
+                    <div className="pt-1 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setGrantTarget({ id: row.tenantId, name: row.tenantName, currentPlan: row.plan })}
+                        className="rounded-lg border border-teal-700 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                      >
+                        Cấp gói
+                      </button>
+                    </div>
                   </article>
                 ))
               )}
             </div>
 
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left border-collapse text-sm">
+              <table className="w-full min-w-[760px] text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs text-slate-500 uppercase">
                     <th className="py-2.5 px-3">Merchant</th>
@@ -184,12 +205,13 @@ export default function AdminBillingPage() {
                     <th className="py-2.5 px-3">Subscription</th>
                     <th className="py-2.5 px-3">Đã thu</th>
                     <th className="py-2.5 px-3">Hóa đơn gần nhất</th>
+                    <th className="py-2.5 px-3 text-right">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-6 text-center text-sm text-slate-500">
+                      <td colSpan={6} className="py-6 text-center text-sm text-slate-500">
                         Không có merchant phù hợp.
                       </td>
                     </tr>
@@ -201,11 +223,30 @@ export default function AdminBillingPage() {
                           <div className="text-xs font-mono text-slate-400 break-all">{row.tenantId}</div>
                         </td>
                         <td className="py-2.5 px-3 font-medium whitespace-nowrap">{row.plan}</td>
-                        <td className="py-2.5 px-3 text-xs">{row.subscriptionStatus}</td>
+                        <td className="py-2.5 px-3 text-xs">
+                          <span
+                            className={
+                              row.subscriptionStatus === 'ADMIN_GRANTED'
+                                ? 'inline-block rounded bg-teal-100 px-2 py-0.5 font-semibold text-teal-800 whitespace-nowrap'
+                                : undefined
+                            }
+                          >
+                            {subscriptionStatusLabel(row.subscriptionStatus)}
+                          </span>
+                        </td>
                         <td className="py-2.5 px-3 font-medium whitespace-nowrap">
                           {formatMinorCurrency(row.collectedMinor ?? row.collectedAmountMinor ?? 0, row.currency)}
                         </td>
                         <td className="py-2.5 px-3 font-mono text-xs text-slate-500 break-all">{row.latestInvoiceId ?? '-'}</td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setGrantTarget({ id: row.tenantId, name: row.tenantName, currentPlan: row.plan })}
+                            className="rounded-lg border border-teal-700 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                          >
+                            Cấp gói
+                          </button>
+                        </td>
                       </tr>
                     ))
                   )}
@@ -215,6 +256,18 @@ export default function AdminBillingPage() {
           </div>
         </>
       )}
+
+      <AdminGrantPlanModal
+        key={grantTarget?.id ?? 'closed'}
+        tenant={grantTarget}
+        onClose={() => setGrantTarget(null)}
+        onSuccess={({ plan }) => {
+          const targetName = grantTarget?.name ?? '';
+          setGrantTarget(null);
+          setNotice(`Đã cấp gói ${plan} cho "${targetName}".`);
+          void loadBilling();
+        }}
+      />
     </div>
   );
 }

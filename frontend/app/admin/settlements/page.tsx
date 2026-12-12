@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { apiFetch } from '@/lib/api';
 import { settlementStatusStyle } from '@/features/admin/contracts.mjs';
 
@@ -68,16 +70,17 @@ export default function AdminSettlementsPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="space-y-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Settlement operations</h1>
           <p className="text-sm text-slate-500 mt-1">Theo dõi Outbox → Signer → Sui và retry đúng trạng thái được Core cho phép.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto max-w-full min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            aria-label="Lọc trạng thái settlement"
+            className="w-auto min-w-[160px] flex-1 sm:flex-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
           >
             <option value="">Tất cả trạng thái</option>
             <option value="PENDING">Đang chờ</option>
@@ -85,15 +88,10 @@ export default function AdminSettlementsPage() {
             <option value="FAILED">Thất bại</option>
             <option value="PAUSED_GAS_QUOTA">Tạm dừng quota gas</option>
           </select>
-          <button
-            onClick={() => void load(status)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm whitespace-nowrap"
-          >
-            Làm mới
-          </button>
+          <RefreshButton onClick={() => void load(status)} loading={loading} />
         </div>
       </div>
-      {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>}
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       <div className="md:hidden space-y-3">
         {loading ? (

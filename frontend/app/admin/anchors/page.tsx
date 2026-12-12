@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
 import { apiFetch } from '@/lib/api';
 import { explorerTxUrl } from '@/features/credits/history.mjs';
 
@@ -68,8 +69,8 @@ export default function AdminAnchorsPage() {
           {busy ? 'Đang neo…' : 'Neo hash mới'}
         </button>
       </div>
-      {message && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{message}</div>}
-      {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>}
+      <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       <div className="md:hidden space-y-3">
         {anchors.length === 0 ? (

@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { RefreshButton } from '@/components/RefreshButton';
 import { apiFetch } from '@/lib/api';
 import { explorerTxUrl } from '@/features/credits/history.mjs';
 
@@ -176,30 +178,23 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="admin-dashboard max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="space-y-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Admin Dashboard &amp; Sui Settlement</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {dashboard && (
-            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-800 whitespace-nowrap">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {dashboard ? (
+            <span className="inline-flex px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-800 whitespace-nowrap">
               Mode: {dashboard.settlementMode}
             </span>
+          ) : (
+            <span />
           )}
-          <button
-            onClick={() => loadData(filterStatus)}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50 whitespace-nowrap"
-          >
-            Làm mới
-          </button>
+          <RefreshButton onClick={() => loadData(filterStatus)} loading={loading} />
         </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-          {error}
-        </div>
-      )}
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       {dashboard && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

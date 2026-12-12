@@ -8,6 +8,8 @@ import com.octapoint.core.tenant.Tenant;
 import com.octapoint.core.tenant.TenantService;
 import com.octapoint.core.tenant.TenantStatus;
 import com.stripe.net.Webhook;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,7 +26,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -41,6 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -65,6 +70,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class StripeBillingWorkflowTest {
 
     @Autowired private StripeBillingService billingService;
+    @Autowired private StripeCheckoutExpirationWorker checkoutExpirationWorker;
     @Autowired private StripeBillingWebhookService webhookService;
     @Autowired private StripeBillingProperties properties;
     @Autowired private StripeBillingAccountRepository accounts;
@@ -76,10 +82,17 @@ class StripeBillingWorkflowTest {
     @Autowired private MockMvc mvc;
     @Autowired private FakeStripeBillingProvider provider;
     @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private EntityManager entityManager;
 
     @BeforeEach
     void resetFakeProvider() {
+        billingService.setClock(Clock.systemUTC());
         provider.reset();
+    }
+
+    @AfterEach
+    void resetClockAfterTest() {
+        billingService.setClock(Clock.systemUTC());
     }
 
     @Test
@@ -808,6 +821,115 @@ class StripeBillingWorkflowTest {
                 .content(payload));
     }
 
+    @Test
+    void autoCancelsPendingCheckoutAfterFiveMinutesOnNewPlanChangeAndPortalSummary() {
+        Tenant tChange = tenant("auto-expire-change");
+        StripeBillingService.PlanChangeResult initial = billingService.changePlan(tChange, "GROWTH", "exp-key-1");
+        String firstSessionId = initial.checkoutSessionId();
+        assertEquals("CHECKOUT_PENDING", initial.status());
+
+        Instant createdUpdatedAt = accounts.findById(tChange.getId()).orElseThrow().getUpdatedAt();
+
+        // At +299s: still within 5-minute window -> 409 BILLING_CHECKOUT_PENDING
+        billingService.setClock(Clock.fixed(createdUpdatedAt.plusSeconds(299), ZoneOffset.UTC));
+        ApiException stillPending = assertThrows(ApiException.class,
+                () -> billingService.changePlan(tChange, "ENTERPRISE", "exp-key-early"));
+        assertEquals(409, stillPending.getStatus());
+        assertEquals("BILLING_CHECKOUT_PENDING", stillPending.getErrorCode());
+        assertTrue(provider.expiredSessionIds.isEmpty());
+
+        // At +301s: past 5-minute timeout -> expires first session and lets merchant choose ENTERPRISE cleanly
+        billingService.setClock(Clock.fixed(createdUpdatedAt.plusSeconds(301), ZoneOffset.UTC));
+        StripeBillingService.PlanChangeResult upgraded = billingService.changePlan(tChange, "ENTERPRISE", "exp-key-2");
+        assertTrue(provider.expiredSessionIds.contains(firstSessionId));
+        assertTrue(upgraded.changed());
+        assertEquals("ENTERPRISE", upgraded.plan());
+        assertEquals("CHECKOUT_PENDING", upgraded.status());
+        assertNotEquals(firstSessionId, upgraded.checkoutSessionId());
+        StripeBillingAccount updatedAcc = accounts.findById(tChange.getId()).orElseThrow();
+        assertEquals("ENTERPRISE", updatedAcc.getPendingPlan());
+
+        // Second tenant expires eagerly on portalSummary read at +301s
+        Tenant tPortal = tenant("auto-expire-portal");
+        billingService.setClock(Clock.systemUTC());
+        StripeBillingService.PlanChangeResult portalInitial = billingService.changePlan(tPortal, "GROWTH", "portal-exp-1");
+        Instant portalUpdatedAt = accounts.findById(tPortal.getId()).orElseThrow().getUpdatedAt();
+
+        billingService.setClock(Clock.fixed(portalUpdatedAt.plusSeconds(301), ZoneOffset.UTC));
+        Map<String, Object> summary = billingService.portalSummary(tPortal.getId());
+        assertEquals("NOT_SUBSCRIBED", summary.get("subscriptionStatus"));
+        assertNull(summary.get("pendingPlan"));
+        assertNull(summary.get("checkoutSessionId"));
+        assertNull(summary.get("checkoutUrl"));
+        assertNull(summary.get("checkoutExpiresAt"));
+        assertTrue(provider.expiredSessionIds.contains(portalInitial.checkoutSessionId()));
+
+        StripeBillingAccount cleared = accounts.findById(tPortal.getId()).orElseThrow();
+        assertEquals("NOT_SUBSCRIBED", cleared.getSubscriptionStatus());
+        assertNull(cleared.getCheckoutSessionId());
+    }
+
+    @Test
+    void scheduledWorkerAutoCancelsStalePendingCheckoutsAndLeavesFreshOnesIntact() {
+        Tenant staleTenant = tenant("worker-stale");
+        Tenant freshTenant = tenant("worker-fresh");
+
+        StripeBillingService.PlanChangeResult staleInit = billingService.changePlan(staleTenant, "GROWTH", "worker-s1");
+        StripeBillingService.PlanChangeResult freshInit = billingService.changePlan(freshTenant, "ENTERPRISE", "worker-f1");
+        assertEquals("CHECKOUT_PENDING", freshInit.status());
+
+        Instant backdated = Instant.now().minusSeconds(360);
+        transactionTemplate.executeWithoutResult(status ->
+                entityManager.createNativeQuery("UPDATE stripe_billing_accounts SET updated_at = :ts WHERE tenant_id = :tid")
+                        .setParameter("ts", backdated)
+                        .setParameter("tid", staleTenant.getId())
+                        .executeUpdate());
+
+        int expiredCount = checkoutExpirationWorker.expireStalePendingCheckouts();
+        assertTrue(expiredCount >= 1);
+        assertTrue(provider.expiredSessionIds.contains(staleInit.checkoutSessionId()));
+        assertFalse(provider.expiredSessionIds.contains(freshInit.checkoutSessionId()));
+
+        StripeBillingAccount staleAcc = accounts.findById(staleTenant.getId()).orElseThrow();
+        assertEquals("NOT_SUBSCRIBED", staleAcc.getSubscriptionStatus());
+        assertNull(staleAcc.getCheckoutSessionId());
+        assertNull(staleAcc.getPendingPlan());
+
+        StripeBillingAccount freshAcc = accounts.findById(freshTenant.getId()).orElseThrow();
+        assertEquals("CHECKOUT_PENDING", freshAcc.getSubscriptionStatus());
+        assertEquals(freshInit.checkoutSessionId(), freshAcc.getCheckoutSessionId());
+        assertEquals("ENTERPRISE", freshAcc.getPendingPlan());
+    }
+
+    @Test
+    void doesNotCancelTimedOutCheckoutWhenStripeReportsAlreadyCompletedOrProviderError() {
+        Tenant completedTenant = tenant("stripe-done");
+        StripeBillingService.PlanChangeResult completedInit =
+                billingService.changePlan(completedTenant, "GROWTH", "done-key-1");
+        Instant completedUpdatedAt = accounts.findById(completedTenant.getId()).orElseThrow().getUpdatedAt();
+
+        provider.expireOutcome = StripeBillingProvider.CheckoutExpirationOutcome.ALREADY_COMPLETED;
+        billingService.setClock(Clock.fixed(completedUpdatedAt.plusSeconds(305), ZoneOffset.UTC));
+        Map<String, Object> summaryCompleted = billingService.portalSummary(completedTenant.getId());
+        assertEquals("CHECKOUT_PENDING", summaryCompleted.get("subscriptionStatus"));
+        assertEquals(completedInit.checkoutSessionId(), summaryCompleted.get("checkoutSessionId"));
+        assertEquals("CHECKOUT_PENDING", accounts.findById(completedTenant.getId()).orElseThrow().getSubscriptionStatus());
+
+        Tenant errorTenant = tenant("stripe-err");
+        billingService.setClock(Clock.systemUTC());
+        StripeBillingService.PlanChangeResult errorInit =
+                billingService.changePlan(errorTenant, "ENTERPRISE", "err-key-1");
+        Instant errorUpdatedAt = accounts.findById(errorTenant.getId()).orElseThrow().getUpdatedAt();
+
+        provider.expireOutcome = StripeBillingProvider.CheckoutExpirationOutcome.PROVIDER_ERROR;
+        billingService.setClock(Clock.fixed(errorUpdatedAt.plusSeconds(305), ZoneOffset.UTC));
+        ApiException stillBlocked = assertThrows(ApiException.class,
+                () -> billingService.changePlan(errorTenant, "GROWTH", "err-key-2"));
+        assertEquals(409, stillBlocked.getStatus());
+        assertEquals("BILLING_CHECKOUT_PENDING", stillBlocked.getErrorCode());
+        assertEquals(errorInit.checkoutSessionId(), accounts.findById(errorTenant.getId()).orElseThrow().getCheckoutSessionId());
+    }
+
     private String registerMerchant(String email, String businessName, String password) throws Exception {
         MvcResult reg = mvc.perform(post("/api/portal/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -863,10 +985,12 @@ class StripeBillingWorkflowTest {
         private final Map<String, CheckoutSession> checkouts = new ConcurrentHashMap<>();
         private final List<String> checkoutPriceIds = Collections.synchronizedList(new ArrayList<>());
         private final List<String> subscriptionChangePriceIds = Collections.synchronizedList(new ArrayList<>());
+        private final List<String> expiredSessionIds = Collections.synchronizedList(new ArrayList<>());
         private volatile boolean configured = true;
         private volatile boolean failCreateCustomer = false;
         private volatile boolean failCheckout = false;
         private volatile boolean failSubscriptionChange = false;
+        private volatile CheckoutExpirationOutcome expireOutcome = CheckoutExpirationOutcome.EXPIRED;
         private volatile long checkoutDelayMs = 0L;
 
         void reset() {
@@ -874,6 +998,7 @@ class StripeBillingWorkflowTest {
             failCreateCustomer = false;
             failCheckout = false;
             failSubscriptionChange = false;
+            expireOutcome = CheckoutExpirationOutcome.EXPIRED;
             checkoutDelayMs = 0L;
             customerRequests.set(0);
             checkoutRequests.set(0);
@@ -881,6 +1006,7 @@ class StripeBillingWorkflowTest {
             checkouts.clear();
             checkoutPriceIds.clear();
             subscriptionChangePriceIds.clear();
+            expiredSessionIds.clear();
         }
 
         @Override
@@ -913,8 +1039,22 @@ class StripeBillingWorkflowTest {
             }
             String scopedKey = tenant.getId() + ":" + idempotencyKey;
             return checkouts.computeIfAbsent(scopedKey,
-                    key -> new CheckoutSession("cs_test_" + tenant.getId(),
-                            "https://checkout.stripe.test/" + tenant.getId(), "open", 1767484800L));
+                    key -> {
+                        String defaultId = "cs_test_" + tenant.getId();
+                        String sessionId = expiredSessionIds.contains(defaultId)
+                                ? defaultId + "_recreated_" + checkoutRequests.get()
+                                : defaultId;
+                        return new CheckoutSession(sessionId,
+                                "https://checkout.stripe.test/" + tenant.getId(), "open", 1767484800L);
+                    });
+        }
+
+        @Override
+        public CheckoutExpirationOutcome expireCheckoutSession(String sessionId) {
+            if (expireOutcome == CheckoutExpirationOutcome.EXPIRED && sessionId != null) {
+                expiredSessionIds.add(sessionId);
+            }
+            return expireOutcome;
         }
 
         @Override

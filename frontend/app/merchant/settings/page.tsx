@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
 import { apiFetch } from '@/lib/api';
 import { collectPanelResults } from '@/features/settings/panels.mjs';
 
@@ -178,16 +179,8 @@ export default function MerchantSettingsPage() {
         </Link>
       </div>
 
-      {message && (
-        <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm">
-          {message}
-        </div>
-      )}
-      {error && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-          {error}
-        </div>
-      )}
+      <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
+      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       {/* Webhook (FR-28) */}
       <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">

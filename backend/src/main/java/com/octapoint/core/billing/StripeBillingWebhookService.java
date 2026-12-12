@@ -16,7 +16,7 @@ public class StripeBillingWebhookService {
 
     private static final Set<String> PLANS = Set.of("STARTER", "GROWTH", "ENTERPRISE");
     private static final Set<String> ACTIVE_SUBSCRIPTION_STATUSES = Set.of("active", "trialing", "past_due");
-    private static final Set<String> TERMINAL_SUBSCRIPTION_STATUSES = Set.of("canceled", "incomplete_expired");
+    private static final Set<String> TERMINAL_SUBSCRIPTION_STATUSES = Set.of("canceled", "incomplete_expired", "admin_granted");
 
     private final StripeWebhookEventReceiptRepository receipts;
     private final StripeBillingAccountRepository accounts;

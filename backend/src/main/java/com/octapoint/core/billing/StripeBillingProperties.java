@@ -14,6 +14,13 @@ public class StripeBillingProperties {
     private String starterPriceId = "";
     private String growthPriceId = "";
     private String enterprisePriceId = "";
+    private long checkoutTimeoutSeconds = 300L;
+    private boolean checkoutCleanupWorkerEnabled = true;
+    private long checkoutCleanupPollIntervalMs = 30_000L;
+
+    public long effectiveCheckoutTimeoutSeconds() {
+        return checkoutTimeoutSeconds > 0 ? checkoutTimeoutSeconds : 300L;
+    }
 
     public boolean isCheckoutConfigured() {
         return hasText(secretKey) && hasText(webhookSecret) && hasText(successUrl) && hasText(cancelUrl)
@@ -51,4 +58,10 @@ public class StripeBillingProperties {
     public void setGrowthPriceId(String growthPriceId) { this.growthPriceId = growthPriceId; }
     public String getEnterprisePriceId() { return enterprisePriceId; }
     public void setEnterprisePriceId(String enterprisePriceId) { this.enterprisePriceId = enterprisePriceId; }
+    public long getCheckoutTimeoutSeconds() { return checkoutTimeoutSeconds; }
+    public void setCheckoutTimeoutSeconds(long checkoutTimeoutSeconds) { this.checkoutTimeoutSeconds = checkoutTimeoutSeconds; }
+    public boolean isCheckoutCleanupWorkerEnabled() { return checkoutCleanupWorkerEnabled; }
+    public void setCheckoutCleanupWorkerEnabled(boolean checkoutCleanupWorkerEnabled) { this.checkoutCleanupWorkerEnabled = checkoutCleanupWorkerEnabled; }
+    public long getCheckoutCleanupPollIntervalMs() { return checkoutCleanupPollIntervalMs; }
+    public void setCheckoutCleanupPollIntervalMs(long checkoutCleanupPollIntervalMs) { this.checkoutCleanupPollIntervalMs = checkoutCleanupPollIntervalMs; }
 }
