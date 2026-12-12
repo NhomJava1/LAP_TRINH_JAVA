@@ -1,10 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { RefreshButton } from '@/components/RefreshButton';
-import { apiFetch } from '@/lib/api';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { anomalyStatusStyle, buildFraudReviewRequest } from '@/features/admin/contracts.mjs';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
+import { apiFetch } from '@/lib/api';
+import { formatDateTime } from '@/lib/formatters';
 
 type Anomaly = {
   id: string;
@@ -22,55 +26,29 @@ type Anomaly = {
   createdAt: string | null;
 };
 
-const severityStyle: Record<string, string> = {
-  HIGH: 'bg-red-100 text-red-700',
-  MEDIUM: 'bg-amber-100 text-amber-800',
-  LOW: 'bg-slate-100 text-slate-700',
-};
-
-const statusBadgeStyle: Record<string, string> = {
-  warning: 'bg-amber-100 text-amber-800',
-  success: 'bg-emerald-100 text-emerald-700',
-  danger: 'bg-red-100 text-red-700',
-  neutral: 'bg-slate-100 text-slate-700',
-};
+function severityTone(severity: string): StatusTone {
+  switch (severity) {
+    case 'HIGH':
+      return 'danger';
+    case 'MEDIUM':
+      return 'warning';
+    default:
+      return 'neutral';
+  }
+}
 
 export default function AdminAnomaliesPage() {
-  const [items, setItems] = useState<Anomaly[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setItems(await apiFetch<Anomaly[]>('/api/admin/anomalies'));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải cảnh báo bất thường');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    apiFetch<Anomaly[]>('/api/admin/anomalies')
-      .then((data) => {
-        if (active) setItems(data);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải cảnh báo bất thường');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { data: items, loading, error, setError, reload } = useAsyncResource<Anomaly[]>(
+    () => apiFetch<Anomaly[]>('/api/admin/anomalies'),
+    {
+      initialData: [],
+      fallbackError: 'Không thể tải cảnh báo bất thường',
+    },
+  );
 
   const handleReview = async (alert: Anomaly, action: 'RELEASE' | 'REJECT' | 'DISMISS') => {
     setBusyId(alert.id);
@@ -87,7 +65,7 @@ export default function AdminAnomaliesPage() {
         body: JSON.stringify(payload),
       });
       setMessage(`Đã xử lý cảnh báo ${alert.id} -> ${res.status}.`);
-      await load();
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Xử lý cảnh báo thất bại.');
     } finally {
@@ -97,17 +75,12 @@ export default function AdminAnomaliesPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="space-y-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Cảnh báo bất thường &amp; Held Transactions</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Xử lý cảnh báo với khóa lạc quan (optimistic locking): Giải phóng (Release), Từ chối (Reject) hoặc Bỏ qua (Dismiss).
-          </p>
-        </div>
-        <div className="flex justify-end">
-          <RefreshButton onClick={() => void load()} loading={loading} />
-        </div>
-      </div>
+      <PageHeader
+        title="Cảnh báo bất thường & Held Transactions"
+        subtitle="Xử lý cảnh báo với khóa lạc quan (optimistic locking): Giải phóng (Release), Từ chối (Reject) hoặc Bỏ qua (Dismiss)."
+        onRefresh={() => void reload()}
+        refreshing={loading}
+      />
 
       <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
@@ -118,12 +91,10 @@ export default function AdminAnomaliesPage() {
             Đang tải…
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 shadow-sm">
-            Không có cảnh báo bất thường.
-          </div>
+          <EmptyState title="Không có cảnh báo bất thường." />
         ) : (
           items.map((a) => {
-            const badgeTone = anomalyStatusStyle(a.status);
+            const badgeTone = anomalyStatusStyle(a.status) as StatusTone;
             const isOpen = a.status === 'OPEN';
             return (
               <article key={a.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 min-w-0">
@@ -132,17 +103,11 @@ export default function AdminAnomaliesPage() {
                     <div className="font-mono text-xs font-semibold text-slate-900 break-all">
                       {a.ruleCode} <span className="text-slate-400 font-normal">v{a.version ?? 0}</span>
                     </div>
-                    <div className="mt-1 text-xs text-slate-400">
-                      {a.createdAt ? new Date(a.createdAt).toLocaleString('vi-VN') : '—'}
-                    </div>
+                    <div className="mt-1 text-xs text-slate-400">{formatDateTime(a.createdAt)}</div>
                   </div>
                   <div className="flex flex-wrap justify-end gap-1.5 shrink-0">
-                    <span className={`rounded px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${severityStyle[a.severity] ?? 'bg-slate-100 text-slate-700'}`}>
-                      {a.severity}
-                    </span>
-                    <span className={`rounded px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${statusBadgeStyle[badgeTone] ?? statusBadgeStyle.neutral}`}>
-                      {a.status}
-                    </span>
+                    <StatusBadge tone={severityTone(a.severity)}>{a.severity}</StatusBadge>
+                    <StatusBadge tone={badgeTone}>{a.status}</StatusBadge>
                   </div>
                 </div>
                 <dl className="grid grid-cols-1 gap-2 text-xs">
@@ -221,7 +186,7 @@ export default function AdminAnomaliesPage() {
               <tr><td colSpan={6} className="p-8 text-center text-slate-500">Không có cảnh báo bất thường.</td></tr>
             ) : (
               items.map((a) => {
-                const badgeTone = anomalyStatusStyle(a.status);
+                const badgeTone = anomalyStatusStyle(a.status) as StatusTone;
                 const isOpen = a.status === 'OPEN';
                 return (
                   <tr key={a.id} className="border-t border-slate-100 align-top">
@@ -230,9 +195,7 @@ export default function AdminAnomaliesPage() {
                       <div className="text-slate-400">v{a.version ?? 0}</div>
                     </td>
                     <td className="p-4">
-                      <span className={`rounded px-2 py-1 text-xs font-semibold whitespace-nowrap ${severityStyle[a.severity] ?? 'bg-slate-100 text-slate-700'}`}>
-                        {a.severity}
-                      </span>
+                      <StatusBadge tone={severityTone(a.severity)}>{a.severity}</StatusBadge>
                     </td>
                     <td className="p-4 text-xs">
                       <div className="break-all">{a.tenantId ?? '—'}</div>
@@ -245,11 +208,9 @@ export default function AdminAnomaliesPage() {
                       )}
                     </td>
                     <td className="p-4 text-xs">
-                      <span className={`rounded px-2 py-1 font-semibold whitespace-nowrap ${statusBadgeStyle[badgeTone] ?? statusBadgeStyle.neutral}`}>
-                        {a.status}
-                      </span>
+                      <StatusBadge tone={badgeTone}>{a.status}</StatusBadge>
                       <div className="mt-1 text-slate-400 whitespace-nowrap">
-                        {a.createdAt ? new Date(a.createdAt).toLocaleString('vi-VN') : '—'}
+                        {formatDateTime(a.createdAt)}
                       </div>
                     </td>
                     <td className="p-4 text-xs space-y-2 min-w-[230px]">

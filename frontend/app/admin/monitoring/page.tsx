@@ -1,64 +1,40 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { RefreshButton } from '@/components/RefreshButton';
-import { apiFetch } from '@/lib/api';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge } from '@/components/StatusBadge';
 import {
   formatLatencyMs,
   formatSuiFromMist,
   formatTps,
   normalizeMonitoringOverview,
 } from '@/features/monitoring/contracts.mjs';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
+import { apiFetch } from '@/lib/api';
+import { formatNumber } from '@/lib/formatters';
+
+type MonitoringOverview = ReturnType<typeof normalizeMonitoringOverview>;
 
 export default function AdminMonitoringPage() {
-  const [data, setData] = useState<ReturnType<typeof normalizeMonitoringOverview> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const refresh = async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const { data, loading, error, setError, reload } = useAsyncResource<MonitoringOverview | null>(
+    async () => {
       const raw = await apiFetch<Record<string, unknown>>('/api/admin/monitoring/overview');
-      setData(normalizeMonitoringOverview(raw));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu giám sát hạ tầng.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    let active = true;
-    apiFetch<Record<string, unknown>>('/api/admin/monitoring/overview')
-      .then((raw) => {
-        if (active) setData(normalizeMonitoringOverview(raw));
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu giám sát.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+      return normalizeMonitoringOverview(raw);
+    },
+    {
+      initialData: null,
+      fallbackError: 'Không thể tải dữ liệu giám sát hạ tầng.',
+    },
+  );
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="space-y-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Giám sát Hạ tầng & Enoki Gas Treasury</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Thông lượng API Gateway (TPS), độ trễ p50/p95/p99, hàng đợi Outbox và ngân sách gas tài trợ trên Sui.
-          </p>
-        </div>
-        <div className="flex justify-end">
-          <RefreshButton onClick={refresh} loading={loading} />
-        </div>
-      </div>
+      <PageHeader
+        title="Giám sát Hạ tầng & Enoki Gas Treasury"
+        subtitle="Thông lượng API Gateway (TPS), độ trễ p50/p95/p99, hàng đợi Outbox và ngân sách gas tài trợ trên Sui."
+        onRefresh={() => void reload()}
+        refreshing={loading}
+      />
 
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
@@ -70,7 +46,7 @@ export default function AdminMonitoringPage() {
             <div className="min-w-0 bg-white border border-slate-200 rounded-md p-4 break-words">
               <div className="text-xs text-slate-500 uppercase">API Gateway TPS ({data.gateway.windowSeconds}s)</div>
               <div className="text-2xl font-bold text-slate-900 mt-1">{formatTps(data.gateway.tps)}</div>
-              <div className="text-xs text-slate-500 mt-1">{data.gateway.requestCount} requests</div>
+              <div className="text-xs text-slate-500 mt-1">{formatNumber(data.gateway.requestCount)} requests</div>
             </div>
             <div className="min-w-0 bg-white border border-slate-200 rounded-md p-4 break-words">
               <div className="text-xs text-slate-500 uppercase">Độ trễ p50 / p95 / p99</div>
@@ -82,10 +58,10 @@ export default function AdminMonitoringPage() {
             <div className="min-w-0 bg-white border border-slate-200 rounded-md p-4 break-words">
               <div className="text-xs text-slate-500 uppercase">Outbox Settlement</div>
               <div className="text-xl font-bold text-slate-900 mt-1">
-                {data.settlement.pendingCount} chờ · {data.settlement.settledCount} xong
+                {formatNumber(data.settlement.pendingCount)} chờ · {formatNumber(data.settlement.settledCount)} xong
               </div>
               <div className="text-xs text-slate-500 mt-1">
-                Tuổi chờ lâu nhất: {data.settlement.oldestPendingAgeSeconds}s · Failed: {data.settlement.failedCount}
+                Tuổi chờ lâu nhất: {data.settlement.oldestPendingAgeSeconds}s · Failed: {formatNumber(data.settlement.failedCount)}
               </div>
             </div>
             <div className="min-w-0 bg-white border border-slate-200 rounded-md p-4 break-words">
@@ -106,15 +82,19 @@ export default function AdminMonitoringPage() {
               <h2 className="font-semibold text-slate-900">Chi tiết Signer & Enoki Gas Sponsorship</h2>
               <div className="flex flex-wrap justify-between gap-2 border-b border-slate-100 py-1.5">
                 <span className="text-slate-500">Trạng thái kết nối Signer</span>
-                <span className="font-medium break-words">{data.treasury.status}</span>
+                <StatusBadge tone={data.treasury.status === 'AVAILABLE' ? 'success' : 'warning'}>
+                  {data.treasury.status}
+                </StatusBadge>
               </div>
               <div className="flex flex-wrap justify-between gap-2 border-b border-slate-100 py-1.5">
                 <span className="text-slate-500">Enoki API Configured</span>
-                <span className="font-medium break-words">{data.treasury.enokiConfigured ? 'Có (ENOKI)' : 'Chưa cấu hình (Local Sponsor)'}</span>
+                <span className="font-medium break-words">
+                  {data.treasury.enokiConfigured ? 'Có (ENOKI)' : 'Chưa cấu hình (Local Sponsor)'}
+                </span>
               </div>
               <div className="flex flex-wrap justify-between gap-2 border-b border-slate-100 py-1.5">
                 <span className="text-slate-500">Paused Gas Quota Outbox</span>
-                <span className="font-medium">{data.settlement.pausedGasQuotaCount}</span>
+                <span className="font-medium">{formatNumber(data.settlement.pausedGasQuotaCount)}</span>
               </div>
               <div className="flex flex-wrap justify-between gap-2 py-1.5 min-w-0">
                 <span className="text-slate-500">Signer / Package</span>
@@ -149,16 +129,16 @@ export default function AdminMonitoringPage() {
                 const cacheTotal = cacheHits + cacheMisses;
                 const cacheValue =
                   cacheTotal > 0
-                    ? `${cacheHits.toLocaleString()} / ${cacheMisses.toLocaleString()} (${Math.round((cacheHits * 100) / cacheTotal)}%)`
-                    : `${cacheHits.toLocaleString()} / ${cacheMisses.toLocaleString()}`;
+                    ? `${formatNumber(cacheHits)} / ${formatNumber(cacheMisses)} (${Math.round((cacheHits * 100) / cacheTotal)}%)`
+                    : `${formatNumber(cacheHits)} / ${formatNumber(cacheMisses)}`;
 
                 const counterCards = [
-                  { label: 'Cấp điểm (Issue)', value: issued.toLocaleString(), tone: 'text-slate-900' },
-                  { label: 'Đổi điểm (Redeem)', value: redeemed.toLocaleString(), tone: 'text-slate-900' },
-                  { label: 'Đồng bộ Sui thành công', value: settled.toLocaleString(), tone: 'text-emerald-700' },
+                  { label: 'Cấp điểm (Issue)', value: formatNumber(issued), tone: 'text-slate-900' },
+                  { label: 'Đổi điểm (Redeem)', value: formatNumber(redeemed), tone: 'text-slate-900' },
+                  { label: 'Đồng bộ Sui thành công', value: formatNumber(settled), tone: 'text-emerald-700' },
                   {
                     label: 'Đồng bộ thất bại (tích lũy)',
-                    value: failed.toLocaleString(),
+                    value: formatNumber(failed),
                     tone: failed > 0 ? 'text-red-700' : 'text-slate-700',
                   },
                   {
@@ -168,12 +148,12 @@ export default function AdminMonitoringPage() {
                   },
                   {
                     label: 'Request HMAC bị từ chối',
-                    value: hmacRejected.toLocaleString(),
+                    value: formatNumber(hmacRejected),
                     tone: hmacRejected > 0 ? 'text-amber-700' : 'text-slate-700',
                   },
                   {
                     label: 'Cảnh báo bất thường',
-                    value: anomalies.toLocaleString(),
+                    value: formatNumber(anomalies),
                     tone: anomalies > 0 ? 'text-amber-700' : 'text-slate-700',
                   },
                   { label: 'Cache số dư (Hit / Miss)', value: cacheValue, tone: 'text-slate-900' },
