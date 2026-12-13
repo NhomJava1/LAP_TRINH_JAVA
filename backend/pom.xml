@@ -102,6 +102,28 @@
     <build>
         <plugins>
             <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Isolate H2 test suite from host/shell runtime .env overrides -->
+                    <excludedEnvironmentVariables>
+                        <excludedEnvironmentVariable>SPRING_DATASOURCE_URL</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>SPRING_DATASOURCE_USERNAME</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>SPRING_DATASOURCE_PASSWORD</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>SPRING_DATASOURCE_DRIVER_CLASS_NAME</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>SPRING_PROFILES_ACTIVE</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>STRIPE_SECRET_KEY</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>STRIPE_WEBHOOK_SECRET</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>STRIPE_PRICE_STARTER</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>STRIPE_PRICE_GROWTH</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>STRIPE_PRICE_ENTERPRISE</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>STRIPE_SUCCESS_URL</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>STRIPE_CANCEL_URL</excludedEnvironmentVariable>
+                    </excludedEnvironmentVariables>
+                </configuration>
+            </plugin>
+
+            <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowRight,
   Bot,
@@ -14,8 +14,13 @@ import {
   Wallet,
   WifiOff,
 } from 'lucide-react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { apiFetch } from '@/lib/api';
+import { formatNumber } from '@/lib/formatters';
 import { useAuthStore } from '@/store/autoStore';
 
 import { normalizeModuleRow, presentModuleForMerchant } from '@/features/governance/contracts.mjs';
@@ -73,6 +78,12 @@ interface RuleVersionItem {
   createdAt: string | null;
 }
 
+function moduleStatusTone(tone: string): StatusTone {
+  if (tone === 'success' || tone === 'warning') return tone;
+  if (tone === 'pending') return 'warning';
+  return 'neutral';
+}
+
 export default function RuleConfigPage() {
   const { role } = useAuthStore();
   const [earnRate, setEarnRate] = useState<number>(1000);
@@ -91,10 +102,8 @@ export default function RuleConfigPage() {
   const [moduleFilter, setModuleFilter] = useState<'ALL' | 'DEPLOYED' | 'OPTIONAL'>('ALL');
   const [requestingCode, setRequestingCode] = useState<string | null>(null);
   const [testAmount, setTestAmount] = useState<number>(100000);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const rulePresets = [
     {
@@ -150,39 +159,33 @@ export default function RuleConfigPage() {
     setError(null);
   };
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      apiFetch<TenantRule>('/api/portal/rules'),
-      apiFetch<RuleVersionItem[]>('/api/portal/rules/versions').catch(() => [] as RuleVersionItem[]),
-      apiFetch<Record<string, unknown>[]>('/api/portal/modules').catch(() => [] as Record<string, unknown>[]),
-    ])
-      .then(([rule, vers, mods]) => {
-        if (!active) return;
-        setEarnRate(rule.earnVndPerPoint);
-        setRedeemRate(rule.redeemValueVndPerPoint);
-        setPointExpiryDays(rule.pointExpiryDays ?? 365);
-        setSilverThresholdPoints(rule.silverThresholdPoints ?? 500);
-        setGoldThresholdPoints(rule.goldThresholdPoints ?? 2000);
-        setSilverMultiplier(Number(rule.silverMultiplier ?? 1.2));
-        setGoldMultiplier(Number(rule.goldMultiplier ?? 1.5));
-        setHighSingleIssueThreshold(rule.highSingleIssueThreshold ?? 500);
-        setHighFrequencyLimitPerMin(rule.highFrequencyLimitPerMin ?? 10);
-        setAutoHoldEnabled(Boolean(rule.autoHoldEnabled));
-        setRuleVersion(rule.ruleVersion ?? 1);
-        setVersions(vers);
-        setModules(mods.map(normalizeModuleRow));
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải cấu hình rule');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { loading, error, setError } = useAsyncResource<boolean>(
+    async () => {
+      const [rule, vers, mods] = await Promise.all([
+        apiFetch<TenantRule>('/api/portal/rules'),
+        apiFetch<RuleVersionItem[]>('/api/portal/rules/versions').catch(() => [] as RuleVersionItem[]),
+        apiFetch<Record<string, unknown>[]>('/api/portal/modules').catch(() => [] as Record<string, unknown>[]),
+      ]);
+      setEarnRate(rule.earnVndPerPoint);
+      setRedeemRate(rule.redeemValueVndPerPoint);
+      setPointExpiryDays(rule.pointExpiryDays ?? 365);
+      setSilverThresholdPoints(rule.silverThresholdPoints ?? 500);
+      setGoldThresholdPoints(rule.goldThresholdPoints ?? 2000);
+      setSilverMultiplier(Number(rule.silverMultiplier ?? 1.2));
+      setGoldMultiplier(Number(rule.goldMultiplier ?? 1.5));
+      setHighSingleIssueThreshold(rule.highSingleIssueThreshold ?? 500);
+      setHighFrequencyLimitPerMin(rule.highFrequencyLimitPerMin ?? 10);
+      setAutoHoldEnabled(Boolean(rule.autoHoldEnabled));
+      setRuleVersion(rule.ruleVersion ?? 1);
+      setVersions(vers);
+      setModules(mods.map(normalizeModuleRow));
+      return true;
+    },
+    {
+      initialData: false,
+      fallbackError: 'Không thể tải cấu hình rule',
+    },
+  );
 
   const basePoints = earnRate > 0 && testAmount > 0 ? Math.floor(testAmount / earnRate) : 0;
 
@@ -234,12 +237,10 @@ export default function RuleConfigPage() {
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Cấu hình quy tắc tích điểm &amp; hạng thành viên</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Chọn nhanh mẫu có sẵn theo mô hình cửa hàng hoặc tự điều chỉnh tỷ lệ tích điểm, hạn sử dụng và ưu đãi hạng Bạc / Vàng.
-        </p>
-      </div>
+      <PageHeader
+        title="Cấu hình quy tắc tích điểm & hạng thành viên"
+        subtitle="Chọn nhanh mẫu có sẵn theo mô hình cửa hàng hoặc tự điều chỉnh tỷ lệ tích điểm, hạn sử dụng và ưu đãi hạng Bạc / Vàng."
+      />
 
       {!readOnly && (
         <section className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
@@ -476,9 +477,9 @@ export default function RuleConfigPage() {
       </form>
 
       <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
-        <h2 className="text-lg font-semibold text-slate-800">Lịch sử Phiên bản Rule ({versions.length})</h2>
+        <h2 className="text-lg font-semibold text-slate-800">Lịch sử Phiên bản Rule ({formatNumber(versions.length)})</h2>
         {versions.length === 0 ? (
-          <p className="text-sm text-slate-500">Chưa có bản ghi lịch sử chỉnh sửa rule.</p>
+          <EmptyState title="Chưa có bản ghi lịch sử chỉnh sửa rule." />
         ) : (
           <>
             {/* Mobile card view */}
@@ -492,7 +493,7 @@ export default function RuleConfigPage() {
                   <div className="grid grid-cols-2 gap-2 text-slate-700">
                     <div>
                       <span className="text-slate-500">Earn / Redeem: </span>
-                      <strong>{v.earnVndPerPoint} / {v.redeemValueVndPerPoint}</strong>
+                      <strong>{formatNumber(v.earnVndPerPoint)} / {formatNumber(v.redeemValueVndPerPoint)}</strong>
                     </div>
                     <div>
                       <span className="text-slate-500">Expiry: </span>
@@ -520,7 +521,7 @@ export default function RuleConfigPage() {
                   {versions.map((v) => (
                     <tr key={v.id}>
                       <td className="py-2 px-3 font-mono font-semibold">v{v.ruleVersion}</td>
-                      <td className="py-2 px-3">{v.earnVndPerPoint} / {v.redeemValueVndPerPoint}</td>
+                      <td className="py-2 px-3">{formatNumber(v.earnVndPerPoint)} / {formatNumber(v.redeemValueVndPerPoint)}</td>
                       <td className="py-2 px-3">{v.pointExpiryDays}d</td>
                       <td className="py-2 px-3">{v.autoHoldEnabled ? 'Bật' : 'Tắt'}</td>
                       <td className="py-2 px-3 break-all">{v.changedBy}</td>
@@ -582,14 +583,6 @@ export default function RuleConfigPage() {
             })
             .map((m) => {
               const view = presentModuleForMerchant(m);
-              const badgeClasses =
-                view.statusTone === 'success'
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : view.statusTone === 'pending'
-                    ? 'bg-amber-100 text-amber-900'
-                    : view.statusTone === 'warning'
-                      ? 'bg-orange-100 text-orange-900'
-                      : 'bg-slate-100 text-slate-700';
 
               return (
                 <article
@@ -615,9 +608,9 @@ export default function RuleConfigPage() {
                           <p className="text-xs text-slate-500">{view.groupLabel}</p>
                         </div>
                       </div>
-                      <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeClasses}`}>
+                      <StatusBadge tone={moduleStatusTone(view.statusTone)} className="shrink-0">
                         {view.statusLabel}
-                      </span>
+                      </StatusBadge>
                     </div>
 
                     <p className="text-sm text-slate-700 leading-relaxed break-words">{view.summary}</p>

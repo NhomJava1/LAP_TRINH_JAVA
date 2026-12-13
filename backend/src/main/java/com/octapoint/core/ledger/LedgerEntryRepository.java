@@ -9,12 +9,15 @@ import org.springframework.data.repository.query.Param;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, String>, JpaSpecificationExecutor<LedgerEntry> {
 
     List<LedgerEntry> findTop100ByTenantIdOrderByCreatedAtDesc(String tenantId);
 
     List<LedgerEntry> findTop100ByTenantIdAndCustomerIdOrderByCreatedAtDesc(String tenantId, String customerId);
+
+    Optional<LedgerEntry> findFirstByTenantIdAndCustomerIdOrderByCreatedAtDesc(String tenantId, String customerId);
 
     List<LedgerEntry> findByTenantIdAndCustomerIdInOrderByCreatedAtDesc(
             String tenantId, List<String> customerIds, Pageable pageable);

@@ -1,9 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { RefreshButton } from '@/components/RefreshButton';
+import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { apiFetch } from '@/lib/api';
+import { formatNumber } from '@/lib/formatters';
 import { useAuthStore } from '@/store/autoStore';
 
 interface DashboardData {
@@ -31,68 +34,58 @@ interface DashboardData {
 }
 
 export default function MerchantDashboardPage() {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const updateTenantStatus = useAuthStore((state) => state.updateTenantStatus);
 
-  const loadDashboard = async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const { data, loading, error, reload } = useAsyncResource<DashboardData | null>(
+    async () => {
       const res = await apiFetch<DashboardData>('/api/portal/dashboard');
-      setData(res);
       updateTenantStatus(res.tenant.status);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải dashboard');
-    } finally {
-      setLoading(false);
-    }
-  };
+      return res;
+    },
+    {
+      initialData: null,
+      fallbackError: 'Không thể tải dashboard',
+    },
+  );
 
-  useEffect(() => {
-    let active = true;
-    apiFetch<DashboardData>('/api/portal/dashboard')
-      .then((res) => {
-        if (active) {
-          setData(res);
-          updateTenantStatus(res.tenant.status);
-        }
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải dashboard');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  if (loading) return <div className="text-slate-500">Đang tải tổng quan Merchant...</div>;
-  if (error) return <div className="p-4 rounded-lg bg-red-50 text-red-700 border border-red-200">{error}</div>;
+  if (loading && !data) return <div className="text-slate-500">Đang tải tổng quan Merchant...</div>;
+  if (error && !data) {
+    return (
+      <div className="max-w-6xl mx-auto space-y-6">
+        <PageHeader
+          title="Tổng quan Merchant"
+          subtitle="Theo dõi trạng thái cửa hàng, quy tắc tích điểm và thống kê vận hành."
+          onRefresh={() => void reload()}
+          refreshing={loading}
+        />
+        <FeedbackBanner tone="error" message={error} />
+      </div>
+    );
+  }
   if (!data) return null;
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="space-y-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">
-            Xin chào, {data.tenant.name}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1 break-all">
+      <PageHeader
+        title={`Xin chào, ${data.tenant.name}`}
+        subtitle={
+          <>
             Mã Tenant: <code className="font-mono text-slate-700">{data.tenant.id}</code>
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-800 whitespace-nowrap">
+          </>
+        }
+        subtitleClassName="text-sm text-slate-500 mt-1 break-all"
+        badge={
+          <StatusBadge tone="neutral" className="px-3 py-1 bg-slate-200 text-slate-800">
             Settlement Mode: {data.stats.settlementMode}
-          </span>
-          <RefreshButton onClick={loadDashboard} loading={loading} />
-        </div>
-      </div>
+          </StatusBadge>
+        }
+        onRefresh={() => void reload()}
+        refreshing={loading}
+      />
+
+      {error && (
+        <div className="p-4 rounded-lg bg-red-50 text-red-700 border border-red-200">{error}</div>
+      )}
 
       {data.tenant.status !== 'APPROVED' && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
@@ -120,15 +113,12 @@ export default function MerchantDashboardPage() {
           <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-500">Bước 1</span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                  data.tenant.status === 'APPROVED'
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : 'bg-amber-100 text-amber-800'
-                }`}
+              <StatusBadge
+                tone={data.tenant.status === 'APPROVED' ? 'success' : 'warning'}
+                className="px-2 text-[11px]"
               >
                 {data.tenant.status === 'APPROVED' ? 'Hoàn tất' : 'Chờ duyệt'}
-              </span>
+              </StatusBadge>
             </div>
             <div className="text-sm font-semibold text-slate-900">Kích hoạt tài khoản cửa hàng</div>
             <p className="text-xs text-slate-500">
@@ -141,13 +131,13 @@ export default function MerchantDashboardPage() {
           <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-500">Bước 2</span>
-              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+              <StatusBadge tone="info" className="px-2 text-[11px] bg-blue-50 text-blue-700">
                 Đang áp dụng
-              </span>
+              </StatusBadge>
             </div>
             <div className="text-sm font-semibold text-slate-900">Chọn quy tắc tích &amp; đổi điểm</div>
             <p className="text-xs text-slate-500">
-              Hiện tại: {data.rule.earnVndPerPoint.toLocaleString()}đ = 1 điểm · 1 điểm = {data.rule.redeemValueVndPerPoint.toLocaleString()}đ.
+              Hiện tại: {formatNumber(data.rule.earnVndPerPoint)}đ = 1 điểm · 1 điểm = {formatNumber(data.rule.redeemValueVndPerPoint)}đ.
             </p>
             <Link href="/merchant/rule-config" className="inline-block text-xs font-semibold text-teal-700 hover:underline pt-0.5">
               Chọn mẫu có sẵn hoặc chỉnh sửa →
@@ -157,15 +147,12 @@ export default function MerchantDashboardPage() {
           <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-500">Bước 3</span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                  data.stats.totalIssuedPoints > 0 || data.activeApiKeys > 0
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
+              <StatusBadge
+                tone={data.stats.totalIssuedPoints > 0 || data.activeApiKeys > 0 ? 'success' : 'neutral'}
+                className="px-2 text-[11px]"
               >
                 {data.stats.totalIssuedPoints > 0 || data.activeApiKeys > 0 ? 'Đã bắt đầu' : 'Sẵn sàng'}
-              </span>
+              </StatusBadge>
             </div>
             <div className="text-sm font-semibold text-slate-900">Tích điểm hoặc kết nối POS</div>
             <p className="text-xs text-slate-500">
@@ -187,28 +174,28 @@ export default function MerchantDashboardPage() {
         <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-medium text-slate-500 uppercase">Điểm đang lưu hành</div>
           <div className="text-3xl font-bold text-blue-600 mt-2 break-words">
-            {data.stats.circulatingPoints.toLocaleString()}
+            {formatNumber(data.stats.circulatingPoints)}
           </div>
-          <div className="text-xs text-slate-400 mt-1">{data.stats.totalCustomers} khách hàng</div>
+          <div className="text-xs text-slate-400 mt-1">{formatNumber(data.stats.totalCustomers)} khách hàng</div>
         </div>
 
         <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-medium text-slate-500 uppercase">Tổng điểm đã cấp (Issue)</div>
           <div className="text-3xl font-bold text-emerald-600 mt-2 break-words">
-            +{data.stats.totalIssuedPoints.toLocaleString()}
+            +{formatNumber(data.stats.totalIssuedPoints)}
           </div>
         </div>
 
         <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-medium text-slate-500 uppercase">Tổng điểm đã đổi (Redeem)</div>
           <div className="text-3xl font-bold text-purple-600 mt-2 break-words">
-            -{data.stats.totalRedeemedPoints.toLocaleString()}
+            -{formatNumber(data.stats.totalRedeemedPoints)}
           </div>
         </div>
 
         <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-medium text-slate-500 uppercase">API Key đang hoạt động</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2 break-words">{data.activeApiKeys}</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2 break-words">{formatNumber(data.activeApiKeys)}</div>
           <Link href="/merchant/api-keys" className="text-xs text-blue-600 hover:underline mt-1 inline-block">
             Quản lý API Key →
           </Link>
@@ -225,10 +212,10 @@ export default function MerchantDashboardPage() {
           </div>
           <div className="text-sm text-slate-700 space-y-1">
             <div>
-              Tích điểm: <strong>{data.rule.earnVndPerPoint.toLocaleString()} VND = 1 điểm</strong>
+              Tích điểm: <strong>{formatNumber(data.rule.earnVndPerPoint)} VND = 1 điểm</strong>
             </div>
             <div>
-              Quy đổi: <strong>1 điểm = {data.rule.redeemValueVndPerPoint.toLocaleString()} VND</strong>
+              Quy đổi: <strong>1 điểm = {formatNumber(data.rule.redeemValueVndPerPoint)} VND</strong>
             </div>
           </div>
         </div>

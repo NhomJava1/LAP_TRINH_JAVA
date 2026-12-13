@@ -55,6 +55,7 @@ playwright-report/
 
 # Tooling / local AI config
 .claude/
+.orchestrator/
 *.local
 private-note/
 .planning/
@@ -63,6 +64,7 @@ private-note/
 frontend/.ui-*
 __pycache__/
 *.pyc
+security-audit-report.json
 
 # Node / Signer
 node_modules/

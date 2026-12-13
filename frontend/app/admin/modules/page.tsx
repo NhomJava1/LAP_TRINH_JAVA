@@ -1,14 +1,19 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { apiFetch } from '@/lib/api';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import {
   buildRbacUpdatePayload,
   moduleStatusMeta,
   normalizeModuleRow,
   presentModuleForMerchant,
 } from '@/features/governance/contracts.mjs';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
+import { apiFetch } from '@/lib/api';
+import { formatNumber } from '@/lib/formatters';
 
 interface TenantItem {
   id: string;
@@ -23,20 +28,51 @@ interface RbacMatrixResponse {
   matrix: Record<string, Record<string, boolean>>;
 }
 
+interface GovernanceState {
+  modules: ReturnType<typeof normalizeModuleRow>[];
+  rbac: RbacMatrixResponse | null;
+}
+
+function moduleTone(tone: string): StatusTone {
+  switch (tone) {
+    case 'success':
+      return 'success';
+    case 'pending':
+    case 'warning':
+      return 'warning';
+    default:
+      return 'neutral';
+  }
+}
+
 export default function AdminModulesAndRbacPage() {
   const [tenants, setTenants] = useState<TenantItem[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState('');
-  const [modules, setModules] = useState<ReturnType<typeof normalizeModuleRow>[]>([]);
-  const [rbac, setRbac] = useState<RbacMatrixResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const selectedTenantIdRef = useRef('');
+  const initializedRef = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const loadGovernance = async (tenantFilter: string) => {
-    setLoading(true);
-    setError(null);
-    try {
+  const { data, setData, loading, error, setError, reload } = useAsyncResource<GovernanceState>(
+    async () => {
+      if (!initializedRef.current) {
+        const [tenantList, modList, rbacRes] = await Promise.all([
+          apiFetch<TenantItem[]>('/api/admin/tenants'),
+          apiFetch<Record<string, unknown>[]>('/api/admin/modules'),
+          apiFetch<RbacMatrixResponse>('/api/admin/rbac/matrix'),
+        ]);
+        initializedRef.current = true;
+        setTenants(tenantList);
+        const firstId = tenantList[0]?.id ?? '';
+        selectedTenantIdRef.current = firstId;
+        setSelectedTenantId(firstId);
+        return {
+          modules: modList.map(normalizeModuleRow),
+          rbac: rbacRes,
+        };
+      }
+
+      const tenantFilter = selectedTenantIdRef.current;
       const modPath = tenantFilter
         ? `/api/admin/modules?tenantId=${encodeURIComponent(tenantFilter)}`
         : '/api/admin/modules';
@@ -47,40 +83,18 @@ export default function AdminModulesAndRbacPage() {
         apiFetch<Record<string, unknown>[]>(modPath),
         apiFetch<RbacMatrixResponse>(rbacPath),
       ]);
-      setModules(mods.map(normalizeModuleRow));
-      setRbac(rbacRes);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh sách module & RBAC.');
-    } finally {
-      setLoading(false);
-    }
-  };
+      return {
+        modules: mods.map(normalizeModuleRow),
+        rbac: rbacRes,
+      };
+    },
+    {
+      initialData: { modules: [], rbac: null },
+      fallbackError: 'Không thể tải danh sách module & RBAC.',
+    },
+  );
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      apiFetch<TenantItem[]>('/api/admin/tenants'),
-      apiFetch<Record<string, unknown>[]>('/api/admin/modules'),
-      apiFetch<RbacMatrixResponse>('/api/admin/rbac/matrix'),
-    ])
-      .then(([tenantList, modList, rbacRes]) => {
-        if (!active) return;
-        setTenants(tenantList);
-        const firstId = tenantList[0]?.id ?? '';
-        setSelectedTenantId(firstId);
-        setModules(modList.map(normalizeModuleRow));
-        setRbac(rbacRes);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải cấu hình Governance.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { modules, rbac } = data;
 
   const handleModuleAction = async (tenantId: string, moduleCode: string, action: 'deploy' | 'disable') => {
     setBusy(true);
@@ -91,7 +105,7 @@ export default function AdminModulesAndRbacPage() {
         method: 'POST',
       });
       setMessage(`Đã ${action === 'deploy' ? 'triển khai' : 'tạm tắt'} module ${moduleCode} cho ${tenantId}.`);
-      await loadGovernance(selectedTenantId);
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Cập nhật trạng thái module thất bại.');
     } finally {
@@ -118,7 +132,7 @@ export default function AdminModulesAndRbacPage() {
         method: 'PUT',
         body: JSON.stringify(payload),
       });
-      setRbac(updated);
+      setData((prev) => ({ ...prev, rbac: updated }));
       setMessage(`Đã cập nhật quyền ${permissionCode} cho vai trò ${roleName} (${selectedTenantId}).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Cập nhật ma trận RBAC thất bại.');
@@ -129,20 +143,17 @@ export default function AdminModulesAndRbacPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Triển khai Module Động & Ma trận RBAC</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Phê duyệt / triển khai module theo từng Tenant (bao gồm ONCHAIN_POLICY trên Sui) và phân quyền chi tiết.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto max-w-full min-w-0">
+      <PageHeader
+        title="Triển khai Module Động & Ma trận RBAC"
+        subtitle="Phê duyệt / triển khai module theo từng Tenant (bao gồm ONCHAIN_POLICY trên Sui) và phân quyền chi tiết."
+        actions={
           <select
             value={selectedTenantId}
             onChange={(e) => {
               const next = e.target.value;
+              selectedTenantIdRef.current = next;
               setSelectedTenantId(next);
-              void loadGovernance(next);
+              void reload();
             }}
             className="w-full sm:w-auto max-w-full min-w-0 px-3 py-1.5 border border-slate-300 rounded text-sm bg-white"
           >
@@ -153,8 +164,10 @@ export default function AdminModulesAndRbacPage() {
               </option>
             ))}
           </select>
-        </div>
-      </div>
+        }
+        onRefresh={() => void reload()}
+        refreshing={loading}
+      />
 
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
@@ -165,12 +178,14 @@ export default function AdminModulesAndRbacPage() {
         <>
           <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 font-semibold text-sm text-slate-900">
-              Danh mục Module theo Merchant ({modules.length})
+              Danh mục Module theo Merchant ({formatNumber(modules.length)})
             </div>
 
             <div className="md:hidden divide-y divide-slate-100">
               {modules.length === 0 ? (
-                <div className="p-6 text-center text-sm text-slate-500">Không có module nào.</div>
+                <div className="p-4">
+                  <EmptyState title="Không có module nào." />
+                </div>
               ) : (
                 modules.map((m) => {
                   const meta = moduleStatusMeta(m.status);
@@ -185,19 +200,9 @@ export default function AdminModulesAndRbacPage() {
                           <div className="text-xs text-slate-600 break-words mt-0.5">{m.tenantName ?? tenantId}</div>
                           <div className="text-xs font-mono text-slate-400 break-all">{tenantId}</div>
                         </div>
-                        <span
-                          className={`shrink-0 whitespace-nowrap inline-block px-2 py-0.5 rounded text-xs font-semibold ${
-                            meta.tone === 'success'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : meta.tone === 'pending'
-                                ? 'bg-amber-100 text-amber-800'
-                                : meta.tone === 'warning'
-                                  ? 'bg-orange-100 text-orange-800'
-                                  : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
+                        <StatusBadge tone={moduleTone(meta.tone)} className="shrink-0">
                           {meta.label}
-                        </span>
+                        </StatusBadge>
                       </div>
                       <p className="text-xs text-slate-600 break-words">{view.summary}</p>
                       <div className="text-xs font-mono text-slate-500 break-all">
@@ -266,19 +271,7 @@ export default function AdminModulesAndRbacPage() {
                             <div className="text-xs text-slate-600 max-w-md break-words mt-0.5">{view.summary}</div>
                           </td>
                           <td className="py-2.5 px-4 text-xs">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded font-semibold whitespace-nowrap ${
-                                meta.tone === 'success'
-                                  ? 'bg-emerald-100 text-emerald-700'
-                                  : meta.tone === 'pending'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : meta.tone === 'warning'
-                                      ? 'bg-orange-100 text-orange-800'
-                                      : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              {meta.label}
-                            </span>
+                            <StatusBadge tone={moduleTone(meta.tone)}>{meta.label}</StatusBadge>
                           </td>
                           <td className="py-2.5 px-4 font-mono text-xs text-slate-500 truncate max-w-[160px]">
                             {m.suiPolicyObjectId ?? m.suiCapObjectId ?? '-'}

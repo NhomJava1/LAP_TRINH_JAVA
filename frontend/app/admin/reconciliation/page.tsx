@@ -1,8 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { apiFetch } from '@/lib/api';
+import { formatDateTime, formatNumber } from '@/lib/formatters';
 
 type RawAccountDiff = {
   accountKey?: string;
@@ -87,41 +92,37 @@ function parseDiffs(raw?: string | null): AccountDiff[] {
   }
 }
 
+function reportTone(status: string): StatusTone {
+  if (status === 'MATCHED') return 'success';
+  if (status === 'MISMATCH_ALERT') return 'danger';
+  return 'neutral';
+}
+
 export default function AdminReconciliationPage() {
-  const [reports, setReports] = useState<Report[]>([]);
   const [tenants, setTenants] = useState<TenantItem[]>([]);
+  const tenantsLoadedRef = useRef(false);
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      setReports(await apiFetch<Report[]>('/api/admin/reconcile/reports'));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải báo cáo đối soát');
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      apiFetch<Report[]>('/api/admin/reconcile/reports'),
-      apiFetch<TenantItem[]>('/api/admin/tenants').catch(() => [] as TenantItem[]),
-    ])
-      .then(([reportList, tenantList]) => {
-        if (!active) return;
-        setReports(reportList);
+  const { data: reports, loading, error, setError, reload } = useAsyncResource<Report[]>(
+    async () => {
+      if (!tenantsLoadedRef.current) {
+        const [reportList, tenantList] = await Promise.all([
+          apiFetch<Report[]>('/api/admin/reconcile/reports'),
+          apiFetch<TenantItem[]>('/api/admin/tenants').catch(() => [] as TenantItem[]),
+        ]);
+        tenantsLoadedRef.current = true;
         setTenants(tenantList);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải báo cáo đối soát');
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+        return reportList;
+      }
+      return apiFetch<Report[]>('/api/admin/reconcile/reports');
+    },
+    {
+      initialData: [],
+      fallbackError: 'Không thể tải báo cáo đối soát',
+    },
+  );
 
   const run = async () => {
     setBusy(true);
@@ -133,7 +134,7 @@ export default function AdminReconciliationPage() {
       setMessage(
         `Đã chạy đối soát (${report.scopeTenantId ?? 'Toàn hệ thống'}): ${report.status}.`,
       );
-      await load();
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Chạy đối soát thất bại');
     } finally {
@@ -143,44 +144,43 @@ export default function AdminReconciliationPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Đối soát DB ↔ Sui (Scoped &amp; Per-Account Diff)</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Đối chiếu từng tài khoản CreditAccount trên Sui (balance &amp; seq) với PostgreSQL ledger; delta khác 0 luôn bật cảnh báo.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto max-w-full min-w-0">
-          <select
-            value={selectedTenantId}
-            onChange={(e) => setSelectedTenantId(e.target.value)}
-            className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-          >
-            <option value="">Toàn hệ thống</option>
-            {tenants.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} ({t.id})
-              </option>
-            ))}
-          </select>
-          <button
-            onClick={() => void run()}
-            disabled={busy}
-            className="w-full sm:w-auto rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 whitespace-nowrap"
-          >
-            {busy ? 'Đang đối soát…' : 'Chạy đối soát'}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Đối soát DB ↔ Sui (Scoped & Per-Account Diff)"
+        subtitle="Đối chiếu từng tài khoản CreditAccount trên Sui (balance & seq) với PostgreSQL ledger; delta khác 0 luôn bật cảnh báo."
+        actions={
+          <>
+            <select
+              value={selectedTenantId}
+              onChange={(e) => setSelectedTenantId(e.target.value)}
+              className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Toàn hệ thống</option>
+              {tenants.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.id})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => void run()}
+              disabled={busy}
+              className="w-full sm:w-auto rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 whitespace-nowrap"
+            >
+              {busy ? 'Đang đối soát…' : 'Chạy đối soát'}
+            </button>
+          </>
+        }
+        onRefresh={() => void reload()}
+        refreshing={loading}
+      />
 
       <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       <div className="space-y-3">
         {reports.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-            Chưa có báo cáo đối soát.
-          </div>
+          <EmptyState title="Chưa có báo cáo đối soát." />
         ) : (
           reports.map((r) => {
             const diffs = parseDiffs(r.accountDiffs);
@@ -193,24 +193,33 @@ export default function AdminReconciliationPage() {
                     </div>
                     <div className="mt-1 text-sm text-slate-800 break-words">{r.details}</div>
                   </div>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                      r.status === 'MATCHED'
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : r.status === 'MISMATCH_ALERT'
-                          ? 'bg-red-100 text-red-700'
-                          : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    {r.status}
-                  </span>
+                  <StatusBadge tone={reportTone(r.status)}>{r.status}</StatusBadge>
                 </div>
                 <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-sm">
-                  <div className="min-w-0"><dt className="text-xs text-slate-500">DB Issue</dt><dd className="font-semibold">{r.dbSettledIssuePoints}</dd></div>
-                  <div className="min-w-0"><dt className="text-xs text-slate-500">DB Redeem</dt><dd className="font-semibold">{r.dbSettledRedeemPoints}</dd></div>
-                  <div className="min-w-0"><dt className="text-xs text-slate-500">DB Expired</dt><dd className="font-semibold">{r.dbSettledExpiredPoints ?? 0}</dd></div>
-                  <div className="min-w-0"><dt className="text-xs text-slate-500">Chain / Delta</dt><dd className={`font-semibold ${r.deltaPoints !== 0 ? 'text-red-700' : 'text-slate-800'}`}>{r.chainBalanceValue} / {r.deltaPoints}</dd></div>
-                  <div className="min-w-0"><dt className="text-xs text-slate-500">Accounts Khớp / Lệch</dt><dd className="font-semibold">{r.matchedAccounts ?? 0} / {r.mismatchedAccounts ?? 0}</dd></div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-500">DB Issue</dt>
+                    <dd className="font-semibold">{formatNumber(r.dbSettledIssuePoints)}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-500">DB Redeem</dt>
+                    <dd className="font-semibold">{formatNumber(r.dbSettledRedeemPoints)}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-500">DB Expired</dt>
+                    <dd className="font-semibold">{formatNumber(r.dbSettledExpiredPoints ?? 0)}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-500">Chain / Delta</dt>
+                    <dd className={`font-semibold ${r.deltaPoints !== 0 ? 'text-red-700' : 'text-slate-800'}`}>
+                      {formatNumber(r.chainBalanceValue)} / {formatNumber(r.deltaPoints)}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-500">Accounts Khớp / Lệch</dt>
+                    <dd className="font-semibold">
+                      {formatNumber(r.matchedAccounts ?? 0)} / {formatNumber(r.mismatchedAccounts ?? 0)}
+                    </dd>
+                  </div>
                 </dl>
                 {diffs.length > 0 && (
                   <>
@@ -255,7 +264,7 @@ export default function AdminReconciliationPage() {
                     </div>
                   </>
                 )}
-                <div className="text-xs text-slate-500">{r.createdAt ? new Date(r.createdAt).toLocaleString('vi-VN') : '—'}</div>
+                <div className="text-xs text-slate-500">{formatDateTime(r.createdAt)}</div>
               </article>
             );
           })

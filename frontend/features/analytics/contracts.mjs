@@ -36,20 +36,3 @@ export function formatDailyDate(iso) {
   const dd = String(date.getUTCDate()).padStart(2, '0');
   return `${dd}/${mm}/${yyyy}`;
 }
-
-export function anomalySeverityStyle(severity) {
-  switch (severity) {
-    case 'HIGH': return 'bg-red-100 text-red-700';
-    case 'MEDIUM': return 'bg-amber-100 text-amber-800';
-    default: return 'bg-slate-100 text-slate-700';
-  }
-}
-
-export function anomalyStatusLabel(status) {
-  switch (status) {
-    case 'OPEN': return 'Mở';
-    case 'RELEASED': return 'Đã phát hành';
-    case 'REJECTED': return 'Đã từ chối';
-    default: return String(status ?? 'Chưa có trạng thái');
-  }
-}

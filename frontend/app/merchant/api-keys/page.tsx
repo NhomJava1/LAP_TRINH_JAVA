@@ -1,8 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { apiFetch } from '@/lib/api';
+import { formatDateTime } from '@/lib/formatters';
 import { useAuthStore } from '@/store/autoStore';
 import { integrationGuide, scopesForDisplay } from '@/features/developers/contracts.mjs';
 import { buildCreateApiKeyBody } from '@/features/developers/api.mjs';
@@ -21,51 +26,70 @@ interface CreatedApiKey extends ApiKeyItem {
   apiSecret: string;
 }
 
+type SnippetTab = 'sdk' | 'mcp';
+
+function buildQuickstartSnippet(tab: SnippetTab, created: CreatedApiKey): string {
+  const isReadOnly = created.scopes
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .every((s) => s === 'READ');
+
+  if (tab === 'sdk') {
+    return [
+      `import { OctaPointClient } from '@octapoint/sdk';`,
+      `const client = new OctaPointClient({`,
+      `  baseUrl: 'http://127.0.0.1:8080',`,
+      `  apiKey: '${created.apiKey}',`,
+      `  apiSecret: process.env.OCTAPOINT_API_SECRET!,`,
+      `});`,
+      `const balance = await client.balance('0901234567');`,
+    ].join('\n');
+  }
+
+  return JSON.stringify(
+    {
+      mcpServers: {
+        octapoint: {
+          command: 'node',
+          args: ['mcp-server/dist/index.js'],
+          env: {
+            OCTAPOINT_BASE_URL: 'http://127.0.0.1:8080',
+            OCTAPOINT_API_KEY: created.apiKey,
+            OCTAPOINT_API_SECRET: '<DAN_API_SECRET_VAO_DAY>',
+            MCP_WRITE_TOOLS_ENABLED: isReadOnly ? 'false' : 'true',
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
 export default function ApiKeysPage() {
   const { role } = useAuthStore();
-  const [keys, setKeys] = useState<ApiKeyItem[]>([]);
   const [newKeyName, setNewKeyName] = useState('');
   const [scopes, setScopes] = useState<'ISSUE,REDEEM,READ' | 'READ'>('ISSUE,REDEEM,READ');
   const [createdSecret, setCreatedSecret] = useState<CreatedApiKey | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
-  const [snippetTab, setSnippetTab] = useState<'sdk' | 'mcp'>('sdk');
+  const [snippetTab, setSnippetTab] = useState<SnippetTab>('sdk');
   const guide = integrationGuide();
 
-  const loadKeys = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await apiFetch<ApiKeyItem[]>('/api/portal/api-keys');
-      setKeys(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh sách API Key');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { data: keys, loading, error, setError, reload: loadKeys } = useAsyncResource<ApiKeyItem[]>(
+    () => apiFetch<ApiKeyItem[]>('/api/portal/api-keys'),
+    {
+      initialData: [],
+      immediate: false,
+      fallbackError: 'Không thể tải danh sách API Key',
+    },
+  );
 
   useEffect(() => {
-    if (role === 'STAFF') {
-      return;
-    }
-    let active = true;
-    apiFetch<ApiKeyItem[]>('/api/portal/api-keys')
-      .then((data) => {
-        if (active) setKeys(data);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải danh sách API Key');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [role]);
+    if (role === 'STAFF') return;
+    void loadKeys();
+  }, [role, loadKeys]);
 
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,12 +174,10 @@ export default function ApiKeysPage() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">API Key &amp; Kết nối hệ thống</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Tạo khóa kết nối để máy POS, website bán hàng hoặc trợ lý AI (MCP) tự động tích/đổi điểm cho cửa hàng của bạn.
-        </p>
-      </div>
+      <PageHeader
+        title="API Key & Kết nối hệ thống"
+        subtitle="Tạo khóa kết nối để máy POS, website bán hàng hoặc trợ lý AI (MCP) tự động tích/đổi điểm cho cửa hàng của bạn."
+      />
 
       <FeedbackBanner
         tone="success"
@@ -253,30 +275,49 @@ export default function ApiKeysPage() {
           <div className="pt-2 border-t border-amber-200 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-amber-950">Dùng ngay trong 1 phút (đã điền sẵn Key vừa tạo):</span>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ['sdk', 'Backend / POS (SDK)'],
+                    ['mcp', 'AI Client (MCP JSON)'],
+                  ] as const
+                ).map(([tabKey, tabLabel]) => (
+                  <button
+                    key={tabKey}
+                    type="button"
+                    onClick={() => setSnippetTab(tabKey)}
+                    className={`px-2.5 py-1 rounded text-xs font-medium ${
+                      snippetTab === tabKey
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-white text-slate-700 border border-amber-300'
+                    }`}
+                  >
+                    {tabLabel}
+                  </button>
+                ))}
                 <button
                   type="button"
-                  onClick={() => setSnippetTab('sdk')}
-                  className={`px-2.5 py-1 rounded text-xs font-medium ${snippetTab === 'sdk' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-amber-300'}`}
+                  onClick={() =>
+                    void copyText(
+                      buildQuickstartSnippet(snippetTab, createdSecret),
+                      'Đã sao chép cấu hình mẫu',
+                    )
+                  }
+                  className="px-2.5 py-1 rounded text-xs font-medium bg-amber-200 text-amber-950 hover:bg-amber-300"
                 >
-                  Backend / POS (SDK)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSnippetTab('mcp')}
-                  className={`px-2.5 py-1 rounded text-xs font-medium ${snippetTab === 'mcp' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-amber-300'}`}
-                >
-                  Trợ lý AI (MCP)
+                  Sao chép
                 </button>
               </div>
             </div>
             <pre className="p-3 bg-slate-900 text-slate-100 rounded text-xs max-w-full overflow-x-auto">
-              <code>
-                {snippetTab === 'sdk'
-                  ? `import { OctaPointClient } from '@octapoint/sdk';\nconst client = new OctaPointClient({\n  baseUrl: 'http://localhost:8080',\n  apiKey: '${createdSecret.apiKey}',\n  apiSecret: process.env.OCTAPOINT_API_SECRET!,\n});\nconst balance = await client.balance('0901234567');`
-                  : `$env:OCTAPOINT_BASE_URL = "http://localhost:8080"\n$env:OCTAPOINT_API_KEY = "${createdSecret.apiKey}"\n$env:OCTAPOINT_API_SECRET = "<DAN_API_SECRET_VAO_DAY>"\nnpm --prefix mcp-server start`}
-              </code>
+              <code>{buildQuickstartSnippet(snippetTab, createdSecret)}</code>
             </pre>
+            {snippetTab === 'mcp' && (
+              <p className="text-xs text-amber-900">
+                Lưu ý: <code className="bg-amber-100 px-1 py-0.5 rounded">npm --prefix mcp-server start</code> chạy ở chế độ{' '}
+                <code>stdio</code> cho ứng dụng AI (Claude Desktop, Cursor, Antigravity), không phải khung chat trực tiếp trong terminal.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -287,7 +328,9 @@ export default function ApiKeysPage() {
           {loading ? (
             <div className="p-6 text-center text-sm text-slate-500">Đang tải...</div>
           ) : keys.length === 0 ? (
-            <div className="p-6 text-center text-sm text-slate-500">Chưa có API Key nào.</div>
+            <div className="p-4">
+              <EmptyState title="Chưa có API Key nào." />
+            </div>
           ) : (
             keys.map((k) => (
               <article key={k.id} className="p-4 space-y-2.5 text-xs">
@@ -295,18 +338,15 @@ export default function ApiKeysPage() {
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-slate-900 break-words">{k.name}</div>
                     <div className="text-slate-500 mt-0.5">
-                      {k.createdAt ? new Date(k.createdAt).toLocaleString('vi-VN') : '-'}
+                      {formatDateTime(k.createdAt, '-')}
                     </div>
                   </div>
-                  <span
-                    className={`shrink-0 px-2 py-0.5 rounded font-semibold ${
-                      k.status === 'ACTIVE'
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-red-100 text-red-700'
-                    }`}
+                  <StatusBadge
+                    tone={k.status === 'ACTIVE' ? 'success' : 'danger'}
+                    className="shrink-0 rounded px-2"
                   >
                     {k.status}
-                  </span>
+                  </StatusBadge>
                 </div>
                 <dl className="space-y-1.5">
                   <div className="min-w-0">
@@ -376,18 +416,15 @@ export default function ApiKeysPage() {
                     <td className="p-4 font-mono text-xs text-slate-700 break-all">{k.apiKey}</td>
                     <td className="p-4 text-xs text-slate-600">{scopesForDisplay(k.scopes).join(', ')}</td>
                     <td className="p-4">
-                      <span
-                        className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                          k.status === 'ACTIVE'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-red-100 text-red-700'
-                        }`}
+                      <StatusBadge
+                        tone={k.status === 'ACTIVE' ? 'success' : 'danger'}
+                        className="rounded px-2"
                       >
                         {k.status}
-                      </span>
+                      </StatusBadge>
                     </td>
                     <td className="p-4 text-xs text-slate-500 whitespace-nowrap">
-                      {k.createdAt ? new Date(k.createdAt).toLocaleString('vi-VN') : '-'}
+                      {formatDateTime(k.createdAt, '-')}
                     </td>
                     <td className="p-4 text-right whitespace-nowrap">
                       {k.status === 'ACTIVE' && (
@@ -437,9 +474,10 @@ export default function ApiKeysPage() {
           <div className="mt-3 text-sm text-slate-700 space-y-2">
             <p>{guide.mcpNote}</p>
             <ul className="list-disc pl-5 space-y-1">
-              <li>Cài đặt: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">npm i -g @octapoint/mcp-server</code></li>
+              <li>Build local từ monorepo: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">npm --prefix sdk-ts run build; npm --prefix mcp-server run build</code></li>
+              <li>Chạy cho AI Client (<code className="bg-slate-100 px-1 py-0.5 rounded text-xs">mcpServers</code> stdio): <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">node mcp-server/dist/index.js</code></li>
               <li>Biến môi trường: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">OCTAPOINT_API_KEY</code>, <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">OCTAPOINT_API_SECRET</code>, <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">OCTAPOINT_BASE_URL</code></li>
-              <li>Bật công cụ ghi: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">MCP_WRITE_TOOLS_ENABLED=true</code></li>
+              <li>Bật công cụ ghi (FR-32): <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">MCP_WRITE_TOOLS_ENABLED=true</code></li>
             </ul>
           </div>
         </details>
