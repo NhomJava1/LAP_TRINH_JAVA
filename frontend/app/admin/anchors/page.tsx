@@ -20,10 +20,6 @@ type Anchor = {
   createdAt: string | null;
 };
 
-function isRealDigest(digest: string | null | undefined) {
-  return Boolean(digest) && !/^(mock|anchor)_/i.test(digest!);
-}
-
 export default function AdminAnchorsPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -78,7 +74,7 @@ export default function AdminAnchorsPage() {
           <EmptyState title="Chưa có anchor nào." />
         ) : (
           anchors.map((a) => {
-            const url = isRealDigest(a.suiTxDigest) ? explorerTxUrl(a.suiTxDigest) : null;
+            const url = explorerTxUrl(a.suiTxDigest);
             return (
               <article key={a.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 min-w-0">
                 <div className="flex items-start justify-between gap-2">
@@ -105,10 +101,7 @@ export default function AdminAnchorsPage() {
                           {a.suiTxDigest}
                         </a>
                       ) : (
-                        <span>
-                          {a.suiTxDigest}
-                          {isRealDigest(a.suiTxDigest) ? '' : ' (không phải digest on-chain)'}
-                        </span>
+                        <span>{a.suiTxDigest} (không phải digest on-chain)</span>
                       )}
                     </dd>
                   </div>
@@ -147,7 +140,7 @@ export default function AdminAnchorsPage() {
               </tr>
             ) : (
               anchors.map((a) => {
-                const url = isRealDigest(a.suiTxDigest) ? explorerTxUrl(a.suiTxDigest) : null;
+                const url = explorerTxUrl(a.suiTxDigest);
                 return (
                   <tr key={a.id} className="border-t border-slate-100">
                     <td className="p-4">
@@ -164,10 +157,7 @@ export default function AdminAnchorsPage() {
                           {a.suiTxDigest}
                         </a>
                       ) : (
-                        <span>
-                          {a.suiTxDigest}
-                          {isRealDigest(a.suiTxDigest) ? '' : ' (không phải digest on-chain)'}
-                        </span>
+                        <span>{a.suiTxDigest} (không phải digest on-chain)</span>
                       )}
                     </td>
                     <td className="p-4 text-xs max-w-[220px] break-all">

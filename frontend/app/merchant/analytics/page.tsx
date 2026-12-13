@@ -203,10 +203,10 @@ export default function MerchantAnalyticsPage() {
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-slate-600 font-medium">
                         <span>{formatDailyDate(d.date)}</span>
                         <span className="break-words">
-                          +{d.issuedPoints} / -{d.redeemedPoints}
-                          {d.expiredPoints != null ? ` / -${d.expiredPoints} hết hạn` : ''}
+                          +{formatNumber(d.issuedPoints)} / -{formatNumber(d.redeemedPoints)}
+                          {d.expiredPoints != null ? ` / -${formatNumber(d.expiredPoints)} hết hạn` : ''}
                           {d.redemptionVelocityPercent != null ? ` · velocity ${d.redemptionVelocityPercent}%` : ''}
-                          {' '}({d.transactionCount} tx)
+                          {' '}({formatNumber(d.transactionCount)} tx)
                         </span>
                       </div>
                       <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden flex gap-0.5">
