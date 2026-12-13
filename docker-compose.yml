@@ -134,6 +134,27 @@ services:
     depends_on:
       - core
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: octapoint_ollama
+    profiles: ["ai"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    environment:
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KEEP_ALIVE: "30m"
+    volumes:
+      - ollama-models:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
 volumes:
   pgdata:
   sui-config:
+  ollama-models:

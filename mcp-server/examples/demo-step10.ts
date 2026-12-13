@@ -2,10 +2,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { OctaPointApiError, OctaPointClient } from '@octapoint/sdk';
 import { createOctaPointMcpServer } from '../src/server.js';
+import { loadRootEnv, resolveDemoAdminCredentials, resolveDemoBaseUrl } from './_env.js';
 
-const BASE_URL = (process.env.OCTAPOINT_BASE_URL ?? 'http://localhost:8080').replace(/\/+$/, '');
-const ADMIN_EMAIL = process.env.OCTAPOINT_ADMIN_EMAIL ?? 'admin@octapoint.io';
-const ADMIN_PASSWORD = process.env.OCTAPOINT_ADMIN_PASSWORD ?? 'admin123';
+const rootEnv = loadRootEnv(import.meta.url);
+const BASE_URL = resolveDemoBaseUrl();
+const { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } = resolveDemoAdminCredentials(rootEnv);
 
 function firstTextContent(result: unknown): string {
   if (typeof result !== 'object' || result === null || !('content' in result)) {

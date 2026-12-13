@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -679,4 +680,77 @@ test('prepare_loyalty_campaign rejects startsAt equal to current time (startsAt 
   });
   assert.notEqual(offsetFutureResult.isError, true, firstTextContent(offsetFutureResult));
   assert.equal(calls.length, 0);
+});
+
+test('MCP resources expose tenant rules, summary, and campaigns over octapoint:// URIs', async (t) => {
+  const calls: Array<{ op: string; args: unknown }> = [];
+  const server = createOctaPointMcpServer(createStubSdk(calls), { writeToolsEnabled: false });
+  const client = new Client({ name: 'test-resources-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  const listed = await client.listResources();
+  const uris = listed.resources.map((r) => r.uri).sort();
+  assert.deepEqual(uris, [
+    'octapoint://tenant/campaigns',
+    'octapoint://tenant/rules',
+    'octapoint://tenant/summary',
+  ]);
+
+  const rulesRes = await client.readResource({ uri: 'octapoint://tenant/rules' });
+  assert.equal(rulesRes.contents[0]?.mimeType, 'application/json');
+  assert.equal(JSON.parse(String((rulesRes.contents[0] as { text?: string })?.text)).earnVndPerPoint, 1000);
+
+  const summaryRes = await client.readResource({ uri: 'octapoint://tenant/summary' });
+  assert.equal(JSON.parse(String((summaryRes.contents[0] as { text?: string })?.text)).circulatingPoints, 250);
+
+  const campaignsRes = await client.readResource({ uri: 'octapoint://tenant/campaigns' });
+  assert.equal(JSON.parse(String((campaignsRes.contents[0] as { text?: string })?.text))[0].id, 'cmp_1');
+
+  assert.deepEqual(
+    calls.map((c) => c.op),
+    ['rules', 'summary', 'campaigns'],
+  );
+});
+
+test('all 5 read-only tools declare consistent MCP readOnlyHint annotations', async (t) => {
+  const server = createOctaPointMcpServer(createStubSdk([]), { writeToolsEnabled: false });
+  const client = new Client({ name: 'test-annotations-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  const listed = await client.listTools();
+  assert.equal(listed.tools.length, 5);
+  for (const tool of listed.tools) {
+    assert.equal(tool.annotations?.readOnlyHint, true, `${tool.name} must declare readOnlyHint=true`);
+    assert.equal(tool.annotations?.destructiveHint, false, `${tool.name} must declare destructiveHint=false`);
+    assert.equal(tool.annotations?.idempotentHint, true, `${tool.name} must declare idempotentHint=true`);
+  }
+});
+
+test('CLI --help and --version flags exit cleanly without requiring credentials', () => {
+  const helpRes = spawnSync(process.execPath, ['--import', 'tsx', 'src/index.ts', '--help'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    env: { ...process.env, OCTAPOINT_API_KEY: '', OCTAPOINT_API_SECRET: '' },
+  });
+  assert.equal(helpRes.status, 0, helpRes.stderr);
+  assert.match(helpRes.stdout, /octapoint-mcp v1\.0\.0/);
+  assert.match(helpRes.stdout, /OCTAPOINT_API_KEY/);
+
+  const verRes = spawnSync(process.execPath, ['--import', 'tsx', 'src/index.ts', '--version'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    env: { ...process.env, OCTAPOINT_API_KEY: '', OCTAPOINT_API_SECRET: '' },
+  });
+  assert.equal(verRes.status, 0, verRes.stderr);
+  assert.equal(verRes.stdout.trim(), '1.0.0');
 });

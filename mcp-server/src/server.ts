@@ -115,6 +115,70 @@ export function createOctaPointMcpServer(
     version: '1.0.0',
   });
 
+  const READ_TOOL_ANNOTATIONS = {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  } as const;
+  const PREPARE_TOOL_ANNOTATIONS = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  } as const;
+  const CONFIRM_TOOL_ANNOTATIONS = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  } as const;
+
+  const registerJsonResource = (
+    name: string,
+    uri: string,
+    title: string,
+    description: string,
+    loader: () => Promise<unknown>,
+  ) => {
+    server.registerResource(
+      name,
+      uri,
+      { title, description, mimeType: 'application/json' },
+      async (resourceUri) => ({
+        contents: [
+          {
+            uri: resourceUri.href,
+            mimeType: 'application/json',
+            text: JSON.stringify(await loader(), null, 2),
+          },
+        ],
+      }),
+    );
+  };
+
+  registerJsonResource(
+    'tenant_rules',
+    'octapoint://tenant/rules',
+    'Tenant Point & Tier Rules',
+    'Active earn/redeem rates, point expiry days, and Silver/Gold tier multipliers for the connected tenant.',
+    () => client.rules(),
+  );
+  registerJsonResource(
+    'tenant_summary',
+    'octapoint://tenant/summary',
+    'Tenant Credit & Settlement Summary',
+    'Circulating points, customer totals, issued/redeemed points, and outbox settlement breakdown.',
+    () => client.summary(),
+  );
+  registerJsonResource(
+    'tenant_campaigns',
+    'octapoint://tenant/campaigns',
+    'Tenant Loyalty Campaigns',
+    'Loyalty campaigns, lifecycle status, schedule windows, and remaining point budgets for the tenant.',
+    () => client.campaigns(),
+  );
+
   server.registerTool(
     'get_customer_balance',
     {
@@ -124,6 +188,7 @@ export function createOctaPointMcpServer(
       inputSchema: {
         customerId: z.string().min(1).describe('Merchant customer identifier (e.g., C1 or cust_123)'),
       },
+      annotations: READ_TOOL_ANNOTATIONS,
     },
     async ({ customerId }) => {
       const data = await client.balance(customerId);
@@ -140,6 +205,7 @@ export function createOctaPointMcpServer(
       inputSchema: {
         customerId: z.string().optional().describe('Optional customer ID filter; omit to list latest tenant entries'),
       },
+      annotations: READ_TOOL_ANNOTATIONS,
     },
     async ({ customerId }) => {
       const data = await client.history(customerId);
@@ -154,6 +220,7 @@ export function createOctaPointMcpServer(
       description:
         'Read active earn rate, redeem rate, point expiry days, and Silver/Gold tier multipliers configured for the merchant tenant.',
       inputSchema: {},
+      annotations: READ_TOOL_ANNOTATIONS,
     },
     async () => {
       const data = await client.rules();
@@ -168,6 +235,7 @@ export function createOctaPointMcpServer(
       description:
         'Read circulating points, customer count, issued/redeemed totals, and outbox settlement breakdown for the tenant.',
       inputSchema: {},
+      annotations: READ_TOOL_ANNOTATIONS,
     },
     async () => {
       const data = await client.summary();
@@ -182,7 +250,7 @@ export function createOctaPointMcpServer(
       description:
         'List loyalty campaigns, lifecycle states, schedules, and remaining point budgets for the authenticated merchant tenant. This tool is read-only.',
       inputSchema: {},
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: READ_TOOL_ANNOTATIONS,
     },
     async () => jsonContent(await client.campaigns()),
   );
@@ -284,6 +352,7 @@ export function createOctaPointMcpServer(
           amountVnd: z.number().int().positive(),
           reason: z.string().min(3),
         },
+        annotations: PREPARE_TOOL_ANNOTATIONS,
       },
       async ({ customerId, amountVnd, reason }) => {
         const now = Date.now();
@@ -334,6 +403,7 @@ export function createOctaPointMcpServer(
           confirmationToken: z.string().min(1),
           humanApproved: z.boolean(),
         },
+        annotations: CONFIRM_TOOL_ANNOTATIONS,
       },
       async ({ confirmationToken, humanApproved }) => {
         const proposal = pendingGrants.get(confirmationToken);
@@ -409,6 +479,7 @@ export function createOctaPointMcpServer(
             .optional(),
           audienceCustomerIds: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
         },
+        annotations: PREPARE_TOOL_ANNOTATIONS,
       },
       async (args) => {
         const now = Date.now();
@@ -478,6 +549,7 @@ export function createOctaPointMcpServer(
           confirmationToken: z.string().min(1),
           humanApproved: z.boolean(),
         },
+        annotations: CONFIRM_TOOL_ANNOTATIONS,
       },
       async ({ confirmationToken, humanApproved }) => {
         const proposal = pendingCampaigns.get(confirmationToken);
@@ -536,6 +608,7 @@ export function createOctaPointMcpServer(
           status: z.enum(['SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELLED']),
           reason: z.string().min(3),
         },
+        annotations: PREPARE_TOOL_ANNOTATIONS,
       },
       async ({ campaignId, status, reason }) => {
         const now = Date.now();
@@ -574,6 +647,7 @@ export function createOctaPointMcpServer(
           confirmationToken: z.string().min(1),
           humanApproved: z.boolean(),
         },
+        annotations: CONFIRM_TOOL_ANNOTATIONS,
       },
       async ({ confirmationToken, humanApproved }) => {
         const proposal = pendingTransitions.get(confirmationToken);

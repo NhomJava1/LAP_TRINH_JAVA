@@ -50,7 +50,8 @@
 flowchart LR
     Portal["Merchant / Admin Portal<br/>(Next.js 16)"] -->|REST + JWT / SSE| Core["Core API<br/>(Java 25 / Spring Boot)"]
     Merchant["Merchant Systems<br/>(TS / Java SDK)"] -->|HMAC-SHA256| Core
-    Agent["AI Agent"] -->|stdio| MCP["MCP Server<br/>(TypeScript)"]
+    Agent["AI Agent<br/>(Claude / Cursor / Antigravity)"] -->|stdio| MCP["MCP Server<br/>(@octapoint/mcp-server)"]
+    Ollama["Ollama Local GPU<br/>(qwen2.5:3b via demo:ollama)"] -.->|InMemory / Tools| MCP
     MCP -->|SDK + HMAC| Core
     Stripe["Stripe Webhooks"] -->|Signed Webhook| Core
 
@@ -68,7 +69,7 @@ flowchart LR
 - **Xác thực & Onboarding:** Đăng ký doanh nghiệp, admin phê duyệt, đăng nhập JWT hoặc **Google OIDC + Enoki zkLogin** (hỗ trợ hoàn tất onboarding tạo doanh nghiệp ngay từ màn hình đăng nhập).
 - **Phân quyền & Quản trị động:** Vai trò `ADMIN`, `MERCHANT` Owner và `STAFF`; ma trận **RBAC** tùy biến theo tenant và bật/tắt module động (`ONCHAIN_POLICY`, v.v.).
 - **Giao dịch & Luật điểm:** Cấp điểm theo hóa đơn, đổi điểm, tra cứu số dư/lịch sử (phân trang phía server, lọc, xuất CSV/JSON), cấu hình tỷ lệ + rule versioning, hạng thành viên Silver/Gold, chiến dịch khuyến mãi (ràng buộc lịch tương lai & hệ số scale-4) và **hết hạn điểm FIFO (`EXPIRE`)**.
-- **Giao diện Responsive đa màn hình:** Toàn bộ 30 route (Public/Auth, Merchant, Admin) tối ưu bố cục từ mobile (`375×812`), tablet (`768×1024`) đến desktop (`1024×768`, `1440×900`) với thanh điều hướng thích ứng và bảng dữ liệu chống tràn.
+- **Giao diện Responsive & Ví Khách hàng PWA:** Toàn bộ 31 route (Public/Auth, **Customer Wallet `/c/[tenantSlug]`** với QR thành viên động `opqr1` + đổi quà/voucher, Merchant, Admin) tối ưu bố cục từ mobile (`375×812`), tablet (`768×1024`) đến desktop (`1024×768`, `1440×900`) — kiểm chứng **144 checks** tự động, hỗ trợ quét QR bằng camera HTTPS hoặc tải ảnh.
 
 ### Blockchain & Settlement (Sui Move + Signer)
 - **Move Smart Contracts (`contracts/octapoint_move`):** `CreditAccount`, `TenantCap`, `TenantPolicy` (`settle_issue_with_policy`, `settle_redeem_with_policy`, `settle_expire_with_policy`) kèm tự động phát hiện capability và fallback v2.
@@ -78,12 +79,12 @@ flowchart LR
 ### SDK, AI Agent & POS Offline-First
 - **TypeScript & Java SDK:** Ký request HMAC-SHA256, quản lý chiến dịch (`campaigns()`), xác minh chữ ký webhook (`OctaPointWebhookListener` / `verifyWebhookSignature`).
 - **POS Offline-First:** `OfflinePosManager` và `/api/portal/offline/*` cấp Signed Balance Snapshot, đồng bộ lô giao dịch ngoại tuyến và phát hiện/giải quyết xung đột số dư.
-- **MCP Server:** Cung cấp công cụ đọc dữ liệu và công cụ ghi chiến dịch theo luồng xác nhận 2 bước (`prepare` → `confirm`) cho AI Agent.
+- **MCP Server:** Triển khai đầy đủ 3 trụ cột MCP (**5 Read Tools**, **6 Human-Confirmed Write Tools** theo luồng 2 bước `prepare` → `confirm`, **2 Prompts**, **3 Resources** `octapoint://tenant/*`) kèm bridge chạy trực tiếp với **Ollama Local GPU** (`npm run demo:ollama`).
 - **Realtime & Webhook:** Webhook có chữ ký HMAC; Portal nhận cập nhật trạng thái settlement thời gian thực qua SSE.
 
 ### Bảo mật, Billing & Giám sát
 - **Bảo mật tầng Core:** `RequestPathSanitizer` chặn path mã hóa/traversal trên toàn bộ filter, cưỡng chế ranh giới tenant fail-closed, validate `X-Correlation-Id` (chống JSON injection), kiểm tra đầy đủ claims JWT (`iss`/`aud`/`nbf`/`jti`/`ver`, `exp <= now`), thu hồi token (`POST /api/portal/auth/logout`, `TokenRevocationStore`), kiểm tra trạng thái khóa tài khoản (Flyway `V14`), mã hóa API secret bằng AES-256-GCM.
-- **Stripe Subscription & Billing:** Checkout gói `STARTER` / `GROWTH` / `ENTERPRISE`, xác minh chữ ký webhook kèm băm payload chống xung đột (Flyway `V15`), khóa bi quan (pessimistic locking) theo tenant, dashboard doanh thu Admin và hỗ trợ `stripe-cli` local.
+- **Stripe Subscription & Billing:** Checkout gói `STARTER` / `GROWTH` / `ENTERPRISE`, tự động hủy phiên checkout quá 5 phút chưa thanh toán (`StripeCheckoutExpirationWorker`), cơ chế **Admin cấp gói trực tiếp** (`ADMIN_GRANTED`), xác minh chữ ký webhook kèm băm payload chống xung đột (Flyway `V15`), khóa bi quan (pessimistic locking) theo tenant, dashboard doanh thu Admin và hỗ trợ `stripe-cli` local.
 - **Fraud, Audit & Monitoring:** Pre-commit Fraud Hold + duyệt bất thường (optimistic locking `RELEASE`/`REJECT`/`DISMISS`), **Encrypted Audit Evidence** (AES-256-GCM / Walrus / neo hash Sui + giải mã trực tiếp tại `/merchant/audit`), và bảng giám sát hạ tầng (TPS, độ trễ `p50`/`p95`/`p99`, Outbox, Enoki/Sui Treasury).
 
 ---
@@ -98,12 +99,12 @@ LAP_TRINH_JAVA/
 ├── contracts/octapoint_move/   # Sui Move package & unit tests
 ├── sdk-ts/                     # TypeScript SDK (HMAC, webhook listener, OfflinePosManager)
 ├── sdk-java/                   # Java 25 SDK & tests
-├── mcp-server/                 # MCP Server (stdio) cho AI Agent
+├── mcp-server/                 # MCP Server (Tools, Prompts, Resources, demo-step10 & demo-ollama)
 ├── docker/sui/                 # Dockerfile cho Sui CLI
 ├── scripts/                    # Script demo & browser acceptance (Node.js / Python)
 ├── test/                       # demo.ps1, verify.ps1 và hướng dẫn chạy
 ├── docs/                       # URD, SRS, Architecture, OpenAPI/HMAC spec, Operation & Demo guides
-├── docker-compose.yml          # PostgreSQL, Redis, Signer, Core, Stripe CLI, Sui CLI
+├── docker-compose.yml          # PostgreSQL, Redis, Signer, Core, Stripe CLI, Sui CLI & profile Ollama AI
 ├── docker-compose.demo.yml     # Override cho môi trường demo local
 └── .env.example                # Mẫu cấu hình biến môi trường
 ```
@@ -170,7 +171,10 @@ powershell -ExecutionPolicy Bypass -File .\test\demo.ps1 -SkipBuild -Verify
 # 1. Khởi động hạ tầng & Core API (có thể bỏ stripe-cli nếu không test webhook Stripe local)
 docker compose up -d --build postgres redis signer core stripe-cli
 docker compose ps
-Invoke-RestMethod http://localhost:8080/actuator/health
+Invoke-RestMethod http://127.0.0.1:8080/actuator/health
+
+# (Tùy chọn) Bật thêm Ollama GPU local để chat demo với MCP Server
+docker compose --profile ai up -d ollama
 
 # 2. Chạy Frontend Portal (ở terminal riêng)
 cd frontend
@@ -180,17 +184,20 @@ npm run dev
 
 | Dịch vụ | Địa chỉ mặc định |
 | :--- | :--- |
-| **Web Portal** | <http://localhost:3000> |
-| **Core Health** | <http://localhost:8080/actuator/health> |
-| **Swagger / OpenAPI UI** | <http://localhost:8080/swagger-ui/index.html> |
-| **Signer Health** | <http://localhost:3001/health> *(hoặc cổng `SIGNER_PORT` trên host)* |
-| **PostgreSQL / Redis** | `localhost:5432` / `localhost:6379` |
+| **Web Portal** | <http://127.0.0.1:3000> |
+| **Core Health** | <http://127.0.0.1:8080/actuator/health> |
+| **Swagger / OpenAPI UI** | <http://127.0.0.1:8080/swagger-ui/index.html> *(trong profile `prod` mặc định tắt; đặt `SWAGGER_ENABLED=true` để bật)* |
+| **Signer Health** | <http://127.0.0.1:3002/health> *(ánh xạ `SIGNER_PORT:3001` từ host)* |
+| **Ollama AI API** *(profile `ai`)* | <http://127.0.0.1:11434/api/tags> |
+| **PostgreSQL / Redis** | `127.0.0.1:5432` / `127.0.0.1:6379` |
 
 ---
 
 ## Tích hợp SDK và MCP
 
-Merchant sau khi được admin phê duyệt có thể tạo API credentials tại `/merchant/api-keys`.
+Merchant sau khi được admin phê duyệt có thể tạo API credentials tại `/merchant/api-keys` (giao diện có sẵn 3 tab copy nhanh: `SDK`, `Chat AI (Ollama)`, và `AI Client (MCP JSON)`).
+
+### 1. Build SDK & MCP Server (Monorepo Local)
 
 ```powershell
 npm --prefix sdk-ts ci
@@ -199,16 +206,58 @@ npm --prefix mcp-server ci
 npm --prefix mcp-server run build
 ```
 
-Cấu hình biến môi trường cho MCP Server (`stdio` transport) trước khi chạy `npm --prefix mcp-server start` hoặc khai báo `node mcp-server/dist/index.js` trong MCP client:
+### 2. Thành phần `@octapoint/mcp-server`
+
+| Nhóm | Thành phần | Mô tả |
+| :--- | :--- | :--- |
+| **Read Tools (5)** (`FR-17`) | `get_customer_balance`, `list_customer_transactions`, `get_tenant_rules`, `get_tenant_summary`, `list_loyalty_campaigns` | Đọc số dư, lịch sử, quy tắc điểm, tổng quan và chiến dịch của tenant (có `readOnlyHint: true`) |
+| **Write Tools 2 bước (6)** (`FR-32`) | `prepare_bonus_grant`/`confirm_bonus_grant`, `prepare_loyalty_campaign`/`confirm_loyalty_campaign`, `prepare_campaign_transition`/`confirm_campaign_transition` | Chỉ mở khi `MCP_WRITE_TOOLS_ENABLED=true`; tạo proposal TTL 5 phút và chỉ thực thi khi `humanApproved=true` |
+| **Prompts (2)** | `loyalty_customer_insights`, `campaign_proposal_review` | Phân tích 1 khách hàng (chỉ đọc) & soạn đề xuất chiến dịch (giới hạn tối đa 20 `customerIds`) |
+| **Resources (3)** | `octapoint://tenant/rules`, `octapoint://tenant/summary`, `octapoint://tenant/campaigns` | Dữ liệu JSON tĩnh theo tenant để MCP client gắn trực tiếp vào ngữ cảnh |
+
+### 3. Cấu hình AI Client (`stdio` transport)
 
 | Biến | Mô tả |
 | :--- | :--- |
-| `OCTAPOINT_BASE_URL` | URL Core API (mặc định `http://localhost:8080`) |
-| `OCTAPOINT_API_KEY` | API key của tenant đã phê duyệt |
-| `OCTAPOINT_API_SECRET` | API secret tương ứng *(chỉ dùng phía server/tiến trình MCP, không đưa lên frontend)* |
-| `MCP_WRITE_TOOLS_ENABLED` | Mặc định `false`; đặt `true` để bật công cụ ghi 2 bước (prepare/confirm) |
+| `OCTAPOINT_BASE_URL` | URL Core API (mặc định `http://127.0.0.1:8080`) |
+| `OCTAPOINT_API_KEY` | API key của tenant đã phê duyệt (`ak_...`) |
+| `OCTAPOINT_API_SECRET` | API secret tương ứng *(chỉ giữ trên tiến trình server/MCP, không đưa lên frontend)* |
+| `MCP_WRITE_TOOLS_ENABLED` | Mặc định `false`; đặt `"true"` để bật 6 công cụ ghi `FR-32` |
 
-Chi tiết tích hợp TypeScript/Java SDK, HMAC và webhook xem tại [SDK & MCP Guide](docs/SDK_and_MCP_Guide.md).
+```json
+{
+  "mcpServers": {
+    "octapoint": {
+      "command": "node",
+      "args": ["mcp-server/dist/index.js"],
+      "env": {
+        "OCTAPOINT_BASE_URL": "http://127.0.0.1:8080",
+        "OCTAPOINT_API_KEY": "ak_...",
+        "OCTAPOINT_API_SECRET": "sec_...",
+        "MCP_WRITE_TOOLS_ENABLED": "false"
+      }
+    }
+  }
+}
+```
+
+> [!NOTE]
+> `npm --prefix mcp-server start` (tức `node mcp-server/dist/index.js`) là server JSON-RPC chạy qua `stdio` để host AI (Claude Desktop, Cursor, Antigravity) gọi, không phải khung chat gõ tay trên terminal.
+
+### 4. Chạy Demo API Key & MCP trực tiếp
+
+- **Demo tự động 7 bước + chứng minh chặn `403 INSUFFICIENT_SCOPE`:**
+  ```powershell
+  npm --prefix mcp-server run demo
+  ```
+- **Chat tiếng Việt trực tiếp với Ollama GPU (`qwen2.5:3b` trên RTX 3050 / local GPU):**
+  ```powershell
+  docker compose --profile ai up -d ollama
+  npm --prefix mcp-server run demo:ollama
+  ```
+  *(Hoặc truyền `$env:OCTAPOINT_API_KEY` và `$env:OCTAPOINT_API_SECRET` từ `/merchant/api-keys` để AI thao tác trực tiếp trên cửa hàng thật; thêm `-- --readonly` nếu muốn khóa chỉ đọc.)*
+
+Chi tiết API HMAC, Java SDK, TypeScript SDK và MCP xem thêm tại [mcp-server/README.md](mcp-server/README.md) và [SDK & MCP Guide](docs/SDK_and_MCP_Guide.md).
 
 ---
 
@@ -245,7 +294,7 @@ powershell -ExecutionPolicy Bypass -File .\test\verify.ps1
   ```powershell
   python scripts/demo-browser.py
   ```
-- **Multi-Viewport Responsive Regression (26 routes × 4 viewports):**
+- **Multi-Viewport Responsive Regression (144 checks — 31 routes PC/Mobile & interactive):**
   ```powershell
   python frontend/e2e/verify_responsive_layout.py
   ```

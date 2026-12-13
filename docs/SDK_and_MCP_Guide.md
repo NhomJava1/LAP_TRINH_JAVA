@@ -151,6 +151,20 @@ docker run --rm -v octapoint-m2:/root/.m2 -v "${PWD}/sdk-java:/workspace" -w /wo
 | `list_loyalty_campaigns` | Read (`FR-17`) | Xem trạng thái, lịch chạy và ngân sách còn lại của campaign trong tenant |
 | `prepare_bonus_grant` | Write Step 1 (`FR-32`) | Tạo đề xuất thưởng điểm ở trạng thái `AWAITING_HUMAN_CONFIRMATION` (TTL 5 phút trước submit) |
 | `confirm_bonus_grant` | Write Step 2 (`FR-32`) | Chỉ submit khi `humanApproved = true`; lỗi không xác định giữ token và idempotency key để retry, thành công mới tiêu thụ token |
+| `prepare_loyalty_campaign` | Write Step 1 (`FR-32`) | Đề xuất tạo chiến dịch `DRAFT` mới (validate lịch tương lai và hệ số scale-4) |
+| `confirm_loyalty_campaign` | Write Step 2 (`FR-32`) | Thực thi tạo chiến dịch khi `humanApproved = true` |
+| `prepare_campaign_transition` | Write Step 1 (`FR-32`) | Đề xuất chuyển trạng thái chiến dịch (`SCHEDULED`, `ACTIVE`, `COMPLETED`, `CANCELLED`) |
+| `confirm_campaign_transition` | Write Step 2 (`FR-32`) | Thực thi chuyển trạng thái chiến dịch khi `humanApproved = true` |
+
+### Danh sách MCP Prompts & Resources
+
+| Loại | Tên / URI | Mô tả |
+|---|---|---|
+| **Prompt** | `loyalty_customer_insights` | Phân tích 1 khách hàng theo `customerId` bằng các tool chỉ đọc |
+| **Prompt** | `campaign_proposal_review` | Soạn đề xuất chiến dịch kèm kiểm tra tối đa `20` `customerIds` và ngân sách VND |
+| **Resource** | `octapoint://tenant/rules` (`application/json`) | Đọc quy tắc tích/đổi điểm hiện hành của tenant |
+| **Resource** | `octapoint://tenant/summary` (`application/json`) | Đọc thống kê tổng quan điểm và outbox của tenant |
+| **Resource** | `octapoint://tenant/campaigns` (`application/json`) | Đọc danh sách chiến dịch khuyến mãi của tenant |
 
 Trạng thái đề xuất hiện nằm trong bộ nhớ của tiến trình MCP. Khởi động lại server làm mất các token chưa hoàn tất; không được tạo đề xuất thay thế nếu một lần submit trước đó trả lỗi không xác định, hãy kiểm tra trạng thái giao dịch hoặc retry bằng token cũ trước.
 
@@ -197,8 +211,20 @@ Trạng thái đề xuất hiện nằm trong bộ nhớ của tiến trình MCP
 ### 6.2. `sdk-java/` — Campaign & Webhook Helper
 - Bổ sung `campaigns()`, `createCampaign(Map)`, `transitionCampaign(id, status)`, và `OctaPointJavaClient.verifyWebhookSignature(...)` gọi `HmacSigner.verifyWebhookSignature`.
 
-### 6.3. `mcp-server/` — Campaign Lifecycle Tools có Xác nhận 2 bước (`FR-32`)
+### 6.3. `mcp-server/` — Campaign Lifecycle Tools & Ollama Local Demo (`FR-32`)
 Khi `MCP_WRITE_TOOLS_ENABLED=true`, ngoài `prepare_bonus_grant` / `confirm_bonus_grant`, MCP Server mở thêm 4 tool có token xác nhận một lần (TTL 5 phút):
 - `prepare_loyalty_campaign` / `confirm_loyalty_campaign`
 - `prepare_campaign_transition` / `confirm_campaign_transition`
-Khi chạy ở chế độ mặc định (`MCP_WRITE_TOOLS_ENABLED` tắt), server **chỉ expose 5 read-only tools** (`get_customer_balance`, `list_customer_transactions`, `get_tenant_rules`, `get_tenant_summary`, `list_loyalty_campaigns`).
+
+Khi chạy ở chế độ mặc định (`MCP_WRITE_TOOLS_ENABLED` tắt), server **chỉ expose 5 read-only tools** (`get_customer_balance`, `list_customer_transactions`, `get_tenant_rules`, `get_tenant_summary`, `list_loyalty_campaigns`), cùng 2 Prompt và 3 Resource `octapoint://tenant/*`.
+
+### 6.4. Demo trực tiếp với Local LLM (Ollama GPU)
+Khởi động Ollama bằng profile `ai` trong `docker-compose.yml` và chạy bridge tương tác [mcp-server/examples/demo-ollama.ts](../mcp-server/examples/demo-ollama.ts):
+
+```powershell
+docker compose --profile ai up -d ollama
+npm --prefix mcp-server run demo:ollama
+```
+
+- Không truyền API Key: script tự đọc admin credentials trong `.env`, tạo & duyệt store mẫu và seed `CUST_01` (+250 điểm).
+- Truyền `$env:OCTAPOINT_API_KEY` + `$env:OCTAPOINT_API_SECRET` từ `/merchant/api-keys`: Ollama AI gọi tool trực tiếp lên cửa hàng thật của bạn (thêm `-- --readonly` để khóa chỉ còn 5 tool đọc).

@@ -1,9 +1,41 @@
 import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { OctaPointApiError, OctaPointClient } from '../src/index.js';
 import { waitForSettlement } from '../src/settlement.js';
 
-const BASE_URL = (process.env.OCTAPOINT_BASE_URL ?? 'http://localhost:8080').replace(/\/+$/, '');
+function loadRootEnv(): Record<string, string> {
+  const envPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.env');
+  if (!fs.existsSync(envPath)) return {};
+  const parsed: Record<string, string> = {};
+  for (const rawLine of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIdx = line.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = line.slice(0, eqIdx).trim();
+    const val = line.slice(eqIdx + 1).trim().replace(/^(['"])(.*)\1$/, '$2');
+    parsed[key] = val;
+  }
+  return parsed;
+}
+
+const rootEnv = loadRootEnv();
+const BASE_URL = (process.env.OCTAPOINT_BASE_URL ?? 'http://127.0.0.1:8080').replace(/\/+$/, '');
+const ADMIN_EMAIL =
+  process.env.ADMIN_EMAIL ??
+  process.env.DEFAULT_ADMIN_EMAIL ??
+  rootEnv.ADMIN_EMAIL ??
+  rootEnv.DEFAULT_ADMIN_EMAIL ??
+  'admin@octapoint.io';
+const ADMIN_PASSWORD =
+  process.env.ADMIN_PASSWORD ??
+  process.env.DEFAULT_ADMIN_PASSWORD ??
+  rootEnv.ADMIN_PASSWORD ??
+  rootEnv.DEFAULT_ADMIN_PASSWORD ??
+  'admin123';
 
 async function jsonPost(path: string, body: unknown, token?: string) {
   const res = await fetch(`${BASE_URL}${path}`, {
@@ -87,8 +119,8 @@ async function main() {
 
     console.log('\n[Step 2] Logging in as Admin & approving tenant...');
     const adminLogin = await jsonPost('/api/portal/auth/login', {
-      email: process.env.ADMIN_EMAIL ?? 'admin@octapoint.io',
-      password: process.env.ADMIN_PASSWORD ?? 'admin123',
+      email: ADMIN_EMAIL,
+      password: ADMIN_PASSWORD,
     });
     adminToken = adminLogin.token;
     const approved = await jsonPatch(`/api/admin/tenants/${reg.tenantId}/status`, { status: 'APPROVED' }, adminToken!);
@@ -182,9 +214,17 @@ async function main() {
     });
   }, (err: unknown) => err instanceof OctaPointApiError && err.status === 422 && err.errorCode === 'INSUFFICIENT_BALANCE');
 
-  console.log('\n[Step 7 & 8] Waiting for Outbox Settlement Worker (~10s) to check settlement & Sui digest...');
-  const history = await waitForSettlement(() => client.history('C1'),
-    [issueRes.transactionId, redeemOk.transactionId]);
+  console.log('\n[Step 7 & 8] Checking ledger history & Sui settlement status...');
+  let history: Awaited<ReturnType<typeof client.history>>;
+  if (issueRes.settlementStatus === 'OFFCHAIN_ONLY' && redeemOk.settlementStatus === 'OFFCHAIN_ONLY') {
+    history = await client.history('C1');
+    const seenIds = new Set(history.map((item) => item.transactionId));
+    assert.ok(seenIds.has(issueRes.transactionId), 'Missing issue tx in history');
+    assert.ok(seenIds.has(redeemOk.transactionId), 'Missing redeem tx in history');
+    console.log(' -> Store is on FREE plan (OFFCHAIN_ONLY); off-chain ledger entries confirmed without on-chain settlement.');
+  } else {
+    history = await waitForSettlement(() => client.history('C1'), [issueRes.transactionId, redeemOk.transactionId]);
+  }
   assert.equal((await client.balance('C1')).balance, 70);
   console.log(' -> C1 History:', JSON.stringify(history, null, 2));
 
