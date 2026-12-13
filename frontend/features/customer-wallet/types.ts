@@ -1,4 +1,4 @@
-import type { ConsumerRuleDto, CustomerSession, CustomerTransactionDto, CustomerWalletDto, DynamicQrResponseDto, PublicTenantDto, RewardDto, VoucherDto } from '@/lib/customerApi';
+import type { CustomerSession, CustomerTransactionDto, CustomerWalletDto, DynamicQrResponseDto, RewardDto, VoucherDto } from '@/lib/customerApi';
 
 export type MainTab = 'card' | 'rewards' | 'vouchers';
 export type VoucherSubTab = 'vouchers' | 'history';
@@ -6,11 +6,6 @@ export type VoucherSubTab = 'vouchers' | 'history';
 export type BrandTheme = {
   brandColor: string;
   brandContrastText: string;
-};
-
-export type StorefrontContext = BrandTheme & {
-  tenant: PublicTenantDto;
-  rules: ConsumerRuleDto | null;
 };
 
 export type AuthState = {
@@ -24,13 +19,6 @@ export type AuthState = {
   resendCooldown: number;
   authBusy: boolean;
   authError: string | null;
-};
-
-export type AuthInputActions = {
-  onChangePhone: (value: string) => void;
-  onChangeOtp: (value: string) => void;
-  onChangeDisplayName: (value: string) => void;
-  onBackToPhone: () => void;
 };
 
 export type CustomerWalletSession = {

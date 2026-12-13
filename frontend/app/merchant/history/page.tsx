@@ -69,7 +69,6 @@ export default function MerchantHistoryPage() {
 
 function MerchantHistoryView({ token }: { token: string | null }) {
   const [customerFilter, setCustomerFilter] = useState('');
-  const [appliedFilter, setAppliedFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -226,7 +225,6 @@ function MerchantHistoryView({ token }: { token: string | null }) {
     appliedFilterRef.current = trimmed;
     typeFilterRef.current = typeFilter;
     pageRef.current = 0;
-    setAppliedFilter(trimmed);
     setPage(0);
     void loadData(trimmed, { type: typeFilter, targetPage: 0 });
   };
@@ -241,7 +239,7 @@ function MerchantHistoryView({ token }: { token: string | null }) {
             {sseConnected ? '● Live SSE Connected' : '○ SSE Offline'}
           </StatusBadge>
         }
-        onRefresh={() => void loadData(appliedFilter)}
+        onRefresh={() => void loadData(appliedFilterRef.current)}
         refreshing={loading}
         refreshLabel="Làm mới trạng thái"
         refreshClassName="sm:px-4 sm:py-2"
@@ -320,7 +318,6 @@ function MerchantHistoryView({ token }: { token: string | null }) {
                 appliedFilterRef.current = '';
                 typeFilterRef.current = '';
                 pageRef.current = 0;
-                setAppliedFilter('');
                 setPage(0);
                 void loadData('', { type: '', targetPage: 0 });
               }}

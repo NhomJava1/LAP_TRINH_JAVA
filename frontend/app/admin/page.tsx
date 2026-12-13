@@ -300,23 +300,22 @@ export default function AdminDashboardPage() {
                 <EmptyState title="Chưa có bản ghi neo hash nào." />
               </div>
             ) : (
-              anchors.slice(0, 5).map((a) => (
-                <div key={a.id} className="p-4 space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-slate-700 break-all">
-                      {a.id} ({formatNumber(a.entryCount)} entries)
-                    </span>
-                    <StatusBadge tone="info">{a.status}</StatusBadge>
-                  </div>
-                  <div className="font-mono text-slate-600 truncate">SHA-256: {a.batchSha256Hash}</div>
-                  <div className="font-mono break-all">
-                    Sui Tx:{' '}
-                    {a.suiTxDigest.startsWith('mock_') || a.suiTxDigest.startsWith('anchor_') ? (
-                      <span>{a.suiTxDigest} (chưa xác minh on-chain)</span>
-                    ) : (
-                      explorerTxUrl(a.suiTxDigest) ? (
+              anchors.slice(0, 5).map((a) => {
+                const txUrl = explorerTxUrl(a.suiTxDigest);
+                return (
+                  <div key={a.id} className="p-4 space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-slate-700 break-all">
+                        {a.id} ({formatNumber(a.entryCount)} entries)
+                      </span>
+                      <StatusBadge tone="info">{a.status}</StatusBadge>
+                    </div>
+                    <div className="font-mono text-slate-600 truncate">SHA-256: {a.batchSha256Hash}</div>
+                    <div className="font-mono break-all">
+                      Sui Tx:{' '}
+                      {txUrl ? (
                         <a
-                          href={explorerTxUrl(a.suiTxDigest)!}
+                          href={txUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-blue-600 hover:underline break-all"
@@ -325,11 +324,11 @@ export default function AdminDashboardPage() {
                         </a>
                       ) : (
                         <span>{a.suiTxDigest} (chưa xác minh on-chain)</span>
-                      )
-                    )}
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
