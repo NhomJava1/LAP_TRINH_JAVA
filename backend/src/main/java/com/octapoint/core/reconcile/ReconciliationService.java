@@ -14,9 +14,11 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -60,8 +62,14 @@ public class ReconciliationService {
         List<OutboxEvent> settled = (cleanScope != null
                 ? outboxEventRepository.findByTenantIdAndStatus(cleanScope, "SETTLED")
                 : outboxEventRepository.findByStatus("SETTLED"));
-        Map<String, LedgerEntry> entriesById = ledgerEntryRepository.findAll().stream()
-                .collect(Collectors.toMap(LedgerEntry::getId, e -> e, (a, b) -> a));
+        Set<String> settledIds = settled.stream()
+                .map(OutboxEvent::getAggregateId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<String, LedgerEntry> entriesById = settledIds.isEmpty()
+                ? Collections.emptyMap()
+                : ledgerEntryRepository.findAllById(settledIds).stream()
+                        .collect(Collectors.toMap(LedgerEntry::getId, e -> e, (a, b) -> a));
 
         Map<String, DbAccountAggregate> dbByAccountKey = new LinkedHashMap<>();
         long dbIssued = 0L;
@@ -69,7 +77,9 @@ public class ReconciliationService {
         long dbExpired = 0L;
 
         for (OutboxEvent evt : settled) {
-            LedgerEntry entry = entriesById.get(evt.getAggregateId());
+            String aggregateId = evt.getAggregateId();
+            if (aggregateId == null) continue;
+            LedgerEntry entry = entriesById.get(aggregateId);
             if (entry == null || entry.getAmount() == null) continue;
             if (cleanScope != null && !cleanScope.equals(entry.getTenantId())) continue;
             long pts = entry.getAmount().longValue();
@@ -90,8 +100,10 @@ public class ReconciliationService {
             }
         }
 
-        Map<String, Customer> customerByKey = customerRepository.findAll().stream()
-                .filter(c -> cleanScope == null || cleanScope.equals(c.getTenantId()))
+        List<Customer> customers = cleanScope != null
+                ? customerRepository.findByTenantIdOrderByCreatedAtDesc(cleanScope)
+                : customerRepository.findAll();
+        Map<String, Customer> customerByKey = customers.stream()
                 .collect(Collectors.toMap(
                         c -> accountKey(c.getTenantId(), c.getExternalCustomerId() != null ? c.getExternalCustomerId() : c.getId()),
                         c -> c,
