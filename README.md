@@ -51,7 +51,6 @@ flowchart LR
     Portal["Merchant / Admin Portal<br/>(Next.js 16)"] -->|REST + JWT / SSE| Core["Core API<br/>(Java 25 / Spring Boot)"]
     Merchant["Merchant Systems<br/>(TS / Java SDK)"] -->|HMAC-SHA256| Core
     Agent["AI Agent<br/>(Claude / Cursor / Antigravity)"] -->|stdio| MCP["MCP Server<br/>(@octapoint/mcp-server)"]
-    Ollama["Ollama Local GPU<br/>(qwen2.5:3b via demo:ollama)"] -.->|InMemory / Tools| MCP
     MCP -->|SDK + HMAC| Core
     Stripe["Stripe Webhooks"] -->|Signed Webhook| Core
 
@@ -79,7 +78,7 @@ flowchart LR
 ### SDK, AI Agent & POS Offline-First
 - **TypeScript & Java SDK:** Ký request HMAC-SHA256, quản lý chiến dịch (`campaigns()`), xác minh chữ ký webhook (`OctaPointWebhookListener` / `verifyWebhookSignature`).
 - **POS Offline-First:** `OfflinePosManager` và `/api/portal/offline/*` cấp Signed Balance Snapshot, đồng bộ lô giao dịch ngoại tuyến và phát hiện/giải quyết xung đột số dư.
-- **MCP Server:** Triển khai đầy đủ 3 trụ cột MCP (**5 Read Tools**, **6 Human-Confirmed Write Tools** theo luồng 2 bước `prepare` → `confirm`, **2 Prompts**, **3 Resources** `octapoint://tenant/*`) kèm bridge chạy trực tiếp với **Ollama Local GPU** (`npm run demo:ollama`).
+- **MCP Server:** Triển khai đầy đủ 3 trụ cột MCP (**5 Read Tools**, **6 Human-Confirmed Write Tools** theo luồng 2 bước `prepare` → `confirm`, **2 Prompts**, **3 Resources** `octapoint://tenant/*`).
 - **Realtime & Webhook:** Webhook có chữ ký HMAC; Portal nhận cập nhật trạng thái settlement thời gian thực qua SSE.
 
 ### Bảo mật, Billing & Giám sát
@@ -99,13 +98,12 @@ LAP_TRINH_JAVA/
 ├── contracts/octapoint_move/   # Sui Move package & unit tests
 ├── sdk-ts/                     # TypeScript SDK (HMAC, webhook listener, OfflinePosManager)
 ├── sdk-java/                   # Java 25 SDK & tests
-├── mcp-server/                 # MCP Server (Tools, Prompts, Resources, demo-step10 & demo-ollama)
+├── mcp-server/                 # MCP Server (Tools, Prompts, Resources)
 ├── docker/sui/                 # Dockerfile cho Sui CLI
-├── scripts/                    # Script demo & browser acceptance (Node.js / Python)
-├── test/                       # demo.ps1, verify.ps1 và hướng dẫn chạy
+├── scripts/                    # Script kiểm tra bảo mật (security-audit.mjs)
+├── test/                       # verify.ps1, security-audit.ps1 và hướng dẫn chạy
 ├── docs/                       # URD, SRS, Architecture, OpenAPI/HMAC spec, Operation & Demo guides
-├── docker-compose.yml          # PostgreSQL, Redis, Signer, Core, Stripe CLI, Sui CLI & profile Ollama AI
-├── docker-compose.demo.yml     # Override cho môi trường demo local
+├── docker-compose.yml          # PostgreSQL, Redis, Signer, Core, Stripe CLI & Sui CLI
 └── .env.example                # Mẫu cấu hình biến môi trường
 ```
 
@@ -116,7 +114,7 @@ LAP_TRINH_JAVA/
 - **Hệ điều hành:** Windows 10/11 (PowerShell) cho bộ script trong `test/` (các lệnh Docker/Maven/npm chạy tương đương trên Linux/macOS).
 - **Container:** Docker Desktop & Docker Compose.
 - **Runtime:** Node.js `22+` (cho `frontend`, `sdk-ts`, `mcp-server`, `signer`) và Java `25` + Maven (nếu build/test `backend`, `sdk-java` ngoài Docker).
-- **Tùy chọn:** Python + Playwright/Chromium để chạy kiểm thử giao diện (`scripts/demo-browser.py`, `frontend/e2e/verify_responsive_layout.py`).
+- **Tùy chọn:** Python + Playwright/Chromium để chạy kiểm thử giao diện (`frontend/e2e/verify_responsive_layout.py`).
 
 ---
 
@@ -150,31 +148,13 @@ Cập nhật các nhóm biến cần thiết trong `.env`:
 
 ## Khởi động nhanh
 
-### Cách 1: Chạy trọn bộ demo bằng PowerShell
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\test\demo.ps1
-```
-
-Script tự kiểm tra cấu hình, khởi động PostgreSQL/Redis/Signer, build và chạy Core + Portal. Để tái sử dụng build sẵn và tạo dữ liệu mẫu kèm kiểm thử acceptance:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\test\demo.ps1 -SkipBuild -Verify
-```
-
-> [!NOTE]
-> Cờ `-Verify` tạo tenant/tài khoản demo tại `.demo/accounts.local.json`, gửi giao dịch Sui thật và lưu digest tại `.demo/acceptance.json`. Xem thêm [Demo Guide](docs/Demo_Guide.md).
-
-### Cách 2: Khởi động từng dịch vụ bằng Docker Compose + Next.js
+Khởi động từng dịch vụ bằng Docker Compose + Next.js (chi tiết kịch bản demo thao tác tay xem tại [Demo Guide](docs/Demo_Guide.md)):
 
 ```powershell
 # 1. Khởi động hạ tầng & Core API (có thể bỏ stripe-cli nếu không test webhook Stripe local)
 docker compose up -d --build postgres redis signer core stripe-cli
 docker compose ps
 Invoke-RestMethod http://127.0.0.1:8080/actuator/health
-
-# (Tùy chọn) Bật thêm Ollama GPU local để chat demo với MCP Server
-docker compose --profile ai up -d ollama
 
 # 2. Chạy Frontend Portal (ở terminal riêng)
 cd frontend
@@ -188,14 +168,13 @@ npm run dev
 | **Core Health** | <http://127.0.0.1:8080/actuator/health> |
 | **Swagger / OpenAPI UI** | <http://127.0.0.1:8080/swagger-ui/index.html> *(trong profile `prod` mặc định tắt; đặt `SWAGGER_ENABLED=true` để bật)* |
 | **Signer Health** | <http://127.0.0.1:3002/health> *(ánh xạ `SIGNER_PORT:3001` từ host)* |
-| **Ollama AI API** *(profile `ai`)* | <http://127.0.0.1:11434/api/tags> |
 | **PostgreSQL / Redis** | `127.0.0.1:5432` / `127.0.0.1:6379` |
 
 ---
 
 ## Tích hợp SDK và MCP
 
-Merchant sau khi được admin phê duyệt có thể tạo API credentials tại `/merchant/api-keys` (giao diện có sẵn 3 tab copy nhanh: `SDK`, `Chat AI (Ollama)`, và `AI Client (MCP JSON)`).
+Merchant sau khi được admin phê duyệt có thể tạo API credentials tại `/merchant/api-keys` (giao diện có sẵn 2 tab copy nhanh: `Backend / POS (SDK)` và `AI Client (MCP JSON)`).
 
 ### 1. Build SDK & MCP Server (Monorepo Local)
 
@@ -244,19 +223,6 @@ npm --prefix mcp-server run build
 > [!NOTE]
 > `npm --prefix mcp-server start` (tức `node mcp-server/dist/index.js`) là server JSON-RPC chạy qua `stdio` để host AI (Claude Desktop, Cursor, Antigravity) gọi, không phải khung chat gõ tay trên terminal.
 
-### 4. Chạy Demo API Key & MCP trực tiếp
-
-- **Demo tự động 7 bước + chứng minh chặn `403 INSUFFICIENT_SCOPE`:**
-  ```powershell
-  npm --prefix mcp-server run demo
-  ```
-- **Chat tiếng Việt trực tiếp với Ollama GPU (`qwen2.5:3b` trên RTX 3050 / local GPU):**
-  ```powershell
-  docker compose --profile ai up -d ollama
-  npm --prefix mcp-server run demo:ollama
-  ```
-  *(Hoặc truyền `$env:OCTAPOINT_API_KEY` và `$env:OCTAPOINT_API_SECRET` từ `/merchant/api-keys` để AI thao tác trực tiếp trên cửa hàng thật; thêm `-- --readonly` nếu muốn khóa chỉ đọc.)*
-
 Chi tiết API HMAC, Java SDK, TypeScript SDK và MCP xem thêm tại [mcp-server/README.md](mcp-server/README.md) và [SDK & MCP Guide](docs/SDK_and_MCP_Guide.md).
 
 ---
@@ -290,10 +256,6 @@ powershell -ExecutionPolicy Bypass -File .\test\verify.ps1
 ### Integration & Browser E2E
 
 - **PostgreSQL / Redis Integration Tests:** Yêu cầu các biến `OCTAPOINT_TEST_POSTGRES_*` và `OCTAPOINT_TEST_REDIS_*` (xem [Operation Guide](docs/Operation_Guide.md)); nếu chưa cấu hình, các test phụ thuộc môi trường này sẽ được bỏ qua.
-- **Browser Acceptance (end-to-end trên trình duyệt):**
-  ```powershell
-  python scripts/demo-browser.py
-  ```
 - **Multi-Viewport Responsive Regression (144 checks — 31 routes PC/Mobile & interactive):**
   ```powershell
   python frontend/e2e/verify_responsive_layout.py

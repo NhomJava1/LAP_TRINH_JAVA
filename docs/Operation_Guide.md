@@ -64,33 +64,26 @@ Mở trình duyệt tại http://localhost:3000.
 | **7** | Merchant | Mở `/merchant/history`, bấm **Làm mới trạng thái** | Thấy số dư `70`, lịch sử `ISSUE` & `REDEEM` chuyển từ `PENDING` → `SETTLED` |
 | **8** | Cả nhóm | Bấm vào link `txDigest` trên giao diện | Mở Sui Testnet Explorer hiển thị transaction thực tế |
 | **9** | Admin | Mở `/admin` và `/admin/audit-logs` | Thấy tổng số tenant, giao dịch, trạng thái settlement & lịch sử bảo mật |
-| **10** | AI / MCP | Tạo API Key scope `READ` tại `/merchant/api-keys`, chạy `cd mcp-server && npm run demo` | AI Assistant truy vấn được số dư/lịch sử/rule qua MCP; lệnh ghi bằng key `READ` bị chặn `403 INSUFFICIENT_SCOPE` |
+| **10** | AI / MCP | Tạo API Key scope `READ` tại `/merchant/api-keys`, kết nối `mcp-server/dist/index.js` vào AI Client (`MCP_WRITE_TOOLS_ENABLED=false`) | AI Assistant truy vấn được số dư/lịch sử/rule qua MCP; lệnh ghi bằng key `READ` bị chặn `403 INSUFFICIENT_SCOPE` |
 
 ---
 
-## 5. Chạy kịch bản Demo tự động bằng TypeScript SDK & MCP Server
+## 5. Kiểm thử tích hợp TypeScript SDK & MCP Server
 
-Sau khi chạy Docker Compose (`postgres`, `redis`, `signer`, `core`), bạn có thể chạy demo qua CLI:
+Sau khi chạy Docker Compose (`postgres`, `redis`, `signer`, `core`), bạn có thể build và tích hợp trực tiếp vào ứng dụng POS hoặc AI Client:
 
 ```powershell
-cd sdk-ts
-npm ci
-npm run demo
+# Build TypeScript SDK
+npm --prefix sdk-ts ci
+npm --prefix sdk-ts run build
+
+# Build và kiểm tra CLI của MCP Server
+npm --prefix mcp-server ci
+npm --prefix mcp-server run build
+node mcp-server/dist/index.js --help
 ```
 
-Chạy demo Bước 10 (AI Assistant qua MCP Server read-only `FR-17`):
-```powershell
-cd mcp-server
-npm ci
-npm run demo
-```
-
-Hoặc truyền API key có sẵn từ Portal:
-```powershell
-$env:API_KEY="ak_..."
-$env:API_SECRET="sec_..."
-npm run demo
-```
+Khi cấu hình trên AI Client (Claude Desktop, Cursor, Antigravity), truyền `OCTAPOINT_BASE_URL`, `OCTAPOINT_API_KEY`, và `OCTAPOINT_API_SECRET` tạo từ `/merchant/api-keys`. Đặt `MCP_WRITE_TOOLS_ENABLED="true"` chỉ khi muốn bật 6 tool ghi 2 bước (`FR-32`).
 
 ### Tính năng mở rộng Should & Could trên Portal & Admin
 - **Merchant Portal**:

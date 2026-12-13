@@ -1,6 +1,6 @@
 # `@octapoint/mcp-server`
 
-Model Context Protocol (MCP) server chính thức của **OctaPoint Credit-as-a-Service**, cung cấp đầy đủ **Tools**, **Prompts**, và **Resources** cho AI Assistant (Claude Desktop, Cursor, Antigravity) hoặc Local LLM qua Ollama GPU.
+Model Context Protocol (MCP) server chính thức của **OctaPoint Credit-as-a-Service**, cung cấp đầy đủ **Tools**, **Prompts**, và **Resources** cho AI Assistant (Claude Desktop, Cursor, Antigravity).
 
 ---
 
@@ -90,35 +90,6 @@ Thêm vào cấu hình `mcpServers` của Claude Desktop, Cursor hoặc Antigrav
 
 > [!NOTE]
 > `npm --prefix mcp-server start` (tức `node dist/index.js`) giao tiếp qua JSON-RPC `stdio` cho host AI, **không phải khung chat gõ tay trong terminal**.
-
----
-
-## Chạy Demo
-
-### 1. Script demo tự động Read-Only + Scope Enforcement (`demo-step10.ts`)
-```powershell
-cd mcp-server
-npm run demo
-```
-Tự động đọc `DEFAULT_ADMIN_EMAIL` / `DEFAULT_ADMIN_PASSWORD` từ `.env` ở thư mục gốc, tạo store demo, tích điểm qua HMAC, gọi các MCP tools và chứng minh API Key `READ` bị chặn `403 INSUFFICIENT_SCOPE` khi cố gọi `/issue`.
-
-### 2. Chat trực tiếp với Ollama Local GPU (`demo-ollama.ts`)
-Khởi động Ollama (nếu dùng profile trong Compose):
-```powershell
-docker compose --profile ai up -d ollama
-```
-Chạy chat tương tác (mặc định dùng model `qwen2.5:3b`):
-```powershell
-# Chế độ tự tạo store mẫu
-npm --prefix mcp-server run demo:ollama
-
-# Hoặc nối thẳng vào cửa hàng thật bằng API Key của bạn
-$env:OCTAPOINT_BASE_URL = "http://127.0.0.1:8080"
-$env:OCTAPOINT_API_KEY = "ak_..."
-$env:OCTAPOINT_API_SECRET = "sec_..."
-npm --prefix mcp-server run demo:ollama
-```
-*(Thêm `-- --readonly` để khóa chỉ còn 5 tool đọc.)*
 
 ---
 

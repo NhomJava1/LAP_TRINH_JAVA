@@ -211,20 +211,9 @@ Trạng thái đề xuất hiện nằm trong bộ nhớ của tiến trình MCP
 ### 6.2. `sdk-java/` — Campaign & Webhook Helper
 - Bổ sung `campaigns()`, `createCampaign(Map)`, `transitionCampaign(id, status)`, và `OctaPointJavaClient.verifyWebhookSignature(...)` gọi `HmacSigner.verifyWebhookSignature`.
 
-### 6.3. `mcp-server/` — Campaign Lifecycle Tools & Ollama Local Demo (`FR-32`)
+### 6.3. `mcp-server/` — Campaign Lifecycle Tools (`FR-32`)
 Khi `MCP_WRITE_TOOLS_ENABLED=true`, ngoài `prepare_bonus_grant` / `confirm_bonus_grant`, MCP Server mở thêm 4 tool có token xác nhận một lần (TTL 5 phút):
 - `prepare_loyalty_campaign` / `confirm_loyalty_campaign`
 - `prepare_campaign_transition` / `confirm_campaign_transition`
 
 Khi chạy ở chế độ mặc định (`MCP_WRITE_TOOLS_ENABLED` tắt), server **chỉ expose 5 read-only tools** (`get_customer_balance`, `list_customer_transactions`, `get_tenant_rules`, `get_tenant_summary`, `list_loyalty_campaigns`), cùng 2 Prompt và 3 Resource `octapoint://tenant/*`.
-
-### 6.4. Demo trực tiếp với Local LLM (Ollama GPU)
-Khởi động Ollama bằng profile `ai` trong `docker-compose.yml` và chạy bridge tương tác [mcp-server/examples/demo-ollama.ts](../mcp-server/examples/demo-ollama.ts):
-
-```powershell
-docker compose --profile ai up -d ollama
-npm --prefix mcp-server run demo:ollama
-```
-
-- Không truyền API Key: script tự đọc admin credentials trong `.env`, tạo & duyệt store mẫu và seed `CUST_01` (+250 điểm).
-- Truyền `$env:OCTAPOINT_API_KEY` + `$env:OCTAPOINT_API_SECRET` từ `/merchant/api-keys`: Ollama AI gọi tool trực tiếp lên cửa hàng thật của bạn (thêm `-- --readonly` để khóa chỉ còn 5 tool đọc).

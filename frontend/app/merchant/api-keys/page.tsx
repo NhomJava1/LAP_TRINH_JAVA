@@ -26,7 +26,7 @@ interface CreatedApiKey extends ApiKeyItem {
   apiSecret: string;
 }
 
-type SnippetTab = 'sdk' | 'ollama' | 'mcp';
+type SnippetTab = 'sdk' | 'mcp';
 
 function buildQuickstartSnippet(tab: SnippetTab, created: CreatedApiKey): string {
   const isReadOnly = created.scopes
@@ -44,18 +44,6 @@ function buildQuickstartSnippet(tab: SnippetTab, created: CreatedApiKey): string
       `  apiSecret: process.env.OCTAPOINT_API_SECRET!,`,
       `});`,
       `const balance = await client.balance('0901234567');`,
-    ].join('\n');
-  }
-
-  if (tab === 'ollama') {
-    const cmd = isReadOnly
-      ? 'npm --prefix mcp-server run demo:ollama -- --readonly'
-      : 'npm --prefix mcp-server run demo:ollama';
-    return [
-      `$env:OCTAPOINT_BASE_URL = "http://127.0.0.1:8080"`,
-      `$env:OCTAPOINT_API_KEY = "${created.apiKey}"`,
-      `$env:OCTAPOINT_API_SECRET = "<DAN_API_SECRET_VAO_DAY>"`,
-      cmd,
     ].join('\n');
   }
 
@@ -291,7 +279,6 @@ export default function ApiKeysPage() {
                 {(
                   [
                     ['sdk', 'Backend / POS (SDK)'],
-                    ['ollama', 'Chat AI (Ollama)'],
                     ['mcp', 'AI Client (MCP JSON)'],
                   ] as const
                 ).map(([tabKey, tabLabel]) => (
@@ -328,7 +315,7 @@ export default function ApiKeysPage() {
             {snippetTab === 'mcp' && (
               <p className="text-xs text-amber-900">
                 Lưu ý: <code className="bg-amber-100 px-1 py-0.5 rounded">npm --prefix mcp-server start</code> chạy ở chế độ{' '}
-                <code>stdio</code> cho ứng dụng AI (Claude Desktop, Cursor, Antigravity), không phải khung chat trực tiếp trong terminal. Để chat thử ngay trên máy, chọn tab <strong>Chat AI (Ollama)</strong>.
+                <code>stdio</code> cho ứng dụng AI (Claude Desktop, Cursor, Antigravity), không phải khung chat trực tiếp trong terminal.
               </p>
             )}
           </div>
@@ -488,7 +475,6 @@ export default function ApiKeysPage() {
             <p>{guide.mcpNote}</p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Build local từ monorepo: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">npm --prefix sdk-ts run build; npm --prefix mcp-server run build</code></li>
-              <li>Chat demo trực tiếp với Ollama local: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">npm --prefix mcp-server run demo:ollama</code></li>
               <li>Chạy cho AI Client (<code className="bg-slate-100 px-1 py-0.5 rounded text-xs">mcpServers</code> stdio): <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">node mcp-server/dist/index.js</code></li>
               <li>Biến môi trường: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">OCTAPOINT_API_KEY</code>, <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">OCTAPOINT_API_SECRET</code>, <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">OCTAPOINT_BASE_URL</code></li>
               <li>Bật công cụ ghi (FR-32): <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs break-all">MCP_WRITE_TOOLS_ENABLED=true</code></li>
