@@ -15,8 +15,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -75,18 +75,19 @@ public class LedgerQueryService {
         TenantRule rule = tenantService.getOrCreateRule(tenantId);
         String tier = resolveTier(lifetime, rule);
 
-        List<LedgerEntry> recent = ledgerEntryRepository.findTop100ByTenantIdAndCustomerIdOrderByCreatedAtDesc(tenantId, cleanCustomerId);
+        Optional<LedgerEntry> latestOpt = ledgerEntryRepository.findFirstByTenantIdAndCustomerIdOrderByCreatedAtDesc(tenantId, cleanCustomerId);
         String latestSettlementStatus = "SETTLED";
         String latestMode = settlementMode;
         String latestDigest = null;
-        if (!recent.isEmpty()) {
-            Optional<OutboxEvent> evtOpt = outboxEventRepository.findByAggregateId(recent.get(0).getId());
+        if (latestOpt.isPresent()) {
+            LedgerEntry latest = latestOpt.get();
+            Optional<OutboxEvent> evtOpt = outboxEventRepository.findByAggregateId(latest.getId());
             if (evtOpt.isPresent()) {
                 latestSettlementStatus = evtOpt.get().getStatus();
                 latestMode = evtOpt.get().getSettlementMode();
                 latestDigest = evtOpt.get().getTxDigest();
             } else {
-                latestSettlementStatus = recent.getFirst().getSettlementStatus();
+                latestSettlementStatus = latest.getSettlementStatus();
             }
         }
 
@@ -141,6 +142,7 @@ public class LedgerQueryService {
         return out;
     }
 
+    @Transactional(readOnly = true)
     public List<Map<String, Object>> getHistory(String tenantId, String customerId) {
         List<LedgerEntry> entries = ledgerEntryRepository.findAll(
                 buildHistorySpec(tenantId, customerId, null, null, null),
@@ -148,6 +150,7 @@ public class LedgerQueryService {
         return mapHistoryEntries(entries);
     }
 
+    @Transactional(readOnly = true)
     public Map<String, Object> getHistoryPage(
             String tenantId,
             String customerId,
@@ -172,6 +175,7 @@ public class LedgerQueryService {
         return out;
     }
 
+    @Transactional(readOnly = true)
     public List<Map<String, Object>> getHistoryForExport(
             String tenantId,
             String customerId,
@@ -237,6 +241,7 @@ public class LedgerQueryService {
         }).toList();
     }
 
+    @Transactional(readOnly = true)
     public List<Map<String, Object>> listCustomers(String tenantId) {
         TenantRule rule = tenantService.getOrCreateRule(tenantId);
         return customerRepository.findByTenantIdOrderByCreatedAtDesc(tenantId).stream().map(c -> {
@@ -254,6 +259,7 @@ public class LedgerQueryService {
         }).toList();
     }
 
+    @Transactional(readOnly = true)
     public Map<String, Object> getTenantDashboardStats(String tenantId) {
         CustomerRepository.DashboardTotals customers = customerRepository.aggregateDashboardTotals(tenantId);
         LedgerEntryRepository.DashboardTotals ledger = ledgerEntryRepository.aggregateDashboardTotals(tenantId);
@@ -273,12 +279,14 @@ public class LedgerQueryService {
         return stats;
     }
 
+    @Transactional(readOnly = true)
     public Map<String, Object> getTenantAnalytics(String tenantId) {
         List<LedgerEntry> entries = ledgerEntryRepository.findByTenantIdOrderByCreatedAtDesc(tenantId);
         List<Customer> customers = customerRepository.findByTenantIdOrderByCreatedAtDesc(tenantId);
         return computeAnalytics(entries, customers);
     }
 
+    @Transactional(readOnly = true)
     public Map<String, Object> getGlobalAnalytics() {
         List<LedgerEntry> entries = ledgerEntryRepository.findAllByOrderByCreatedAtAsc();
         List<Customer> customers = customerRepository.findAll();
@@ -355,15 +363,18 @@ public class LedgerQueryService {
         return res;
     }
 
+    @Transactional(readOnly = true)
     public long countTotalTransactions() {
         return ledgerEntryRepository.count();
     }
 
+    @Transactional(readOnly = true)
     public long countTransactionsInPeriod(String tenantId, Instant start, Instant end) {
         return ledgerEntryRepository.countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
                 tenantId, start, end);
     }
 
+    @Transactional(readOnly = true)
     public long countRecentTenantTransactions(String tenantId, Instant since) {
         return ledgerEntryRepository.countByTenantIdAndCreatedAtAfter(tenantId, since);
     }
