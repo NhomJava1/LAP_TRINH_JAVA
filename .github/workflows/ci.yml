@@ -117,7 +117,7 @@ jobs:
 
       - name: Test and build MCP Server
         working-directory: mcp-server
-        run: npm ci && npm test && npm run build
+        run: npm ci && npm run typecheck && npm test && npm run build
 
   frontend:
     name: Next.js Portal lint & build

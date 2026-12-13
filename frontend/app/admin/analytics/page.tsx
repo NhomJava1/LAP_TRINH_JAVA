@@ -1,12 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { RefreshButton } from '@/components/RefreshButton';
-import { apiFetch } from '@/lib/api';
-import { formatPoints } from '@/lib/formatters.mjs';
-import { collectAnalyticsPanels, formatDailyDate, redemptionRateLabel } from '@/features/analytics/contracts.mjs';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { formatMinorCurrency, normalizeAdminBillingOverview } from '@/features/admin/contracts.mjs';
+import { collectAnalyticsPanels, formatDailyDate, redemptionRateLabel } from '@/features/analytics/contracts.mjs';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
+import { apiFetch } from '@/lib/api';
+import { formatNumber, formatPoints } from '@/lib/formatters';
 
 interface AnalyticsData {
   activeMerchantsCount?: number;
@@ -43,41 +46,54 @@ interface AnomalyItem {
   createdAt: string | null;
 }
 
+interface AnalyticsPageState {
+  analytics: AnalyticsData | null;
+  anomalies: AnomalyItem[];
+  billing: ReturnType<typeof normalizeAdminBillingOverview> | null;
+  warning: string | null;
+}
+
+function severityTone(severity: string): StatusTone {
+  switch (severity) {
+    case 'HIGH':
+      return 'danger';
+    case 'MEDIUM':
+      return 'warning';
+    default:
+      return 'neutral';
+  }
+}
+
 export default function AdminAnalyticsPage() {
-  const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
-  const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
-  const [billing, setBilling] = useState<ReturnType<typeof normalizeAdminBillingOverview> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data, setData, loading, error, setError, reload } = useAsyncResource<AnalyticsPageState>(
+    async () => {
+      const [{ analytics: panel, anomalies: panelAnomalies }, billingRaw] = await Promise.all([
+        collectAnalyticsPanels({
+          analytics: apiFetch<AnalyticsData>('/api/admin/analytics'),
+          anomalies: apiFetch<AnomalyItem[]>('/api/admin/anomalies'),
+        }),
+        apiFetch<Record<string, unknown>>('/api/admin/billing/overview').catch(() => null),
+      ]);
+      return {
+        analytics: panel.value ?? null,
+        anomalies: panelAnomalies.value ?? [],
+        billing: billingRaw ? normalizeAdminBillingOverview(billingRaw) : null,
+        warning: panel.error ? panel.error.message : null,
+      };
+    },
+    {
+      initialData: {
+        analytics: null,
+        anomalies: [],
+        billing: null,
+        warning: null,
+      },
+      fallbackError: 'Không thể tải dữ liệu phân tích Admin',
+    },
+  );
 
-  const loadData = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    Promise.all([
-      collectAnalyticsPanels({
-        analytics: apiFetch<AnalyticsData>('/api/admin/analytics'),
-        anomalies: apiFetch<AnomalyItem[]>('/api/admin/anomalies'),
-      }),
-      apiFetch<Record<string, unknown>>('/api/admin/billing/overview').catch(() => null),
-    ])
-      .then(([{ analytics: panel, anomalies: panelAnomalies }, billingRaw]) => {
-        setAnalytics(panel.value ?? null);
-        setAnomalies(panelAnomalies.value ?? []);
-        setBilling(billingRaw ? normalizeAdminBillingOverview(billingRaw) : null);
-        if (panel.error) setError(panel.error.message);
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu phân tích Admin');
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => void loadData(), 0);
-    return () => window.clearTimeout(timer);
-  }, [loadData]);
+  const { analytics, anomalies, billing, warning } = data;
+  const bannerMessage = error ?? warning;
 
   const maxDaily = useMemo(() => {
     const values = analytics?.daily?.flatMap((d) =>
@@ -88,37 +104,45 @@ export default function AdminAnalyticsPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="space-y-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Analytics &amp; Cảnh báo hệ thống (Admin)</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Lưu lượng điểm toàn hệ thống, tỷ lệ quy đổi và các giao dịch bất thường.
-          </p>
-        </div>
-        <div className="flex justify-end">
-          <RefreshButton onClick={loadData} loading={loading} />
-        </div>
-      </div>
+      <PageHeader
+        title="Analytics & Cảnh báo hệ thống (Admin)"
+        subtitle="Lưu lượng điểm toàn hệ thống, tỷ lệ quy đổi và các giao dịch bất thường."
+        onRefresh={() => void reload()}
+        refreshing={loading}
+      />
 
-      <FeedbackBanner tone="warning" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner
+        tone="warning"
+        message={bannerMessage}
+        onDismiss={() => {
+          setError(null);
+          setData((prev) => ({ ...prev, warning: null }));
+        }}
+      />
 
       {analytics && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div className="text-xs font-medium text-slate-500 uppercase">Tổng giao dịch</div>
-              <div className="text-2xl xl:text-3xl font-bold text-slate-900 mt-2 break-words">{analytics.totalTransactions}</div>
+              <div className="text-2xl xl:text-3xl font-bold text-slate-900 mt-2 break-words">
+                {formatNumber(analytics.totalTransactions)}
+              </div>
               <div className="text-xs text-slate-500 mt-1 break-words">
-                {analytics.issueTransactions} Issue • {analytics.redeemTransactions} Redeem
+                {formatNumber(analytics.issueTransactions)} Issue • {formatNumber(analytics.redeemTransactions)} Redeem
               </div>
             </div>
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div className="text-xs font-medium text-slate-500 uppercase">Tổng điểm đã cấp</div>
-              <div className="text-2xl xl:text-3xl font-bold text-emerald-600 mt-2 break-words">{formatPoints(analytics.totalIssuedPoints)}</div>
+              <div className="text-2xl xl:text-3xl font-bold text-emerald-600 mt-2 break-words">
+                {formatPoints(analytics.totalIssuedPoints)}
+              </div>
             </div>
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div className="text-xs font-medium text-slate-500 uppercase">Tổng điểm đã đổi</div>
-              <div className="text-2xl xl:text-3xl font-bold text-purple-600 mt-2 break-words">{formatPoints(analytics.totalRedeemedPoints)}</div>
+              <div className="text-2xl xl:text-3xl font-bold text-purple-600 mt-2 break-words">
+                {formatPoints(analytics.totalRedeemedPoints)}
+              </div>
             </div>
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div className="text-xs font-medium text-slate-500 uppercase">Tổng điểm hết hạn</div>
@@ -128,11 +152,19 @@ export default function AdminAnalyticsPage() {
             </div>
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div className="text-xs font-medium text-slate-500 uppercase">Tỷ lệ Redeem / Merchants</div>
-              <div className="text-2xl xl:text-3xl font-bold text-blue-600 mt-2 break-words">{redemptionRateLabel(analytics.totalIssuedPoints, analytics.totalRedeemedPoints)}</div>
+              <div className="text-2xl xl:text-3xl font-bold text-blue-600 mt-2 break-words">
+                {redemptionRateLabel(analytics.totalIssuedPoints, analytics.totalRedeemedPoints)}
+              </div>
               <div className="text-xs text-slate-500 mt-1 break-words">
-                Active Merchants: <strong>{analytics.activeMerchantsCount ?? 0}</strong>
+                Active Merchants: <strong>{formatNumber(analytics.activeMerchantsCount ?? 0)}</strong>
                 {billing && Object.keys(billing.collectedRevenueByCurrencyMinor).length > 0 && (
-                  <> · Thu: {Object.entries(billing.collectedRevenueByCurrencyMinor).map(([c, v]) => formatMinorCurrency(v, c)).join(' / ')}</>
+                  <>
+                    {' '}
+                    · Thu:{' '}
+                    {Object.entries(billing.collectedRevenueByCurrencyMinor)
+                      .map(([c, v]) => formatMinorCurrency(v, c))
+                      .join(' / ')}
+                  </>
                 )}
               </div>
             </div>
@@ -142,7 +174,7 @@ export default function AdminAnalyticsPage() {
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
               <h2 className="font-semibold text-slate-800">Lưu lượng điểm theo ngày</h2>
               {analytics.daily.length === 0 ? (
-                <p className="text-sm text-slate-500">Chưa có dữ liệu theo ngày.</p>
+                <EmptyState title="Chưa có dữ liệu theo ngày." />
               ) : (
                 <div className="space-y-3">
                   {analytics.daily.map((d) => (
@@ -150,10 +182,10 @@ export default function AdminAnalyticsPage() {
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-slate-600 font-medium">
                         <span>{formatDailyDate(d.date)}</span>
                         <span className="break-words">
-                          +{d.issuedPoints} / -{d.redeemedPoints}
-                          {d.expiredPoints != null ? ` / -${d.expiredPoints} hết hạn` : ''}
+                          +{formatNumber(d.issuedPoints)} / -{formatNumber(d.redeemedPoints)}
+                          {d.expiredPoints != null ? ` / -${formatNumber(d.expiredPoints)} hết hạn` : ''}
                           {d.redemptionVelocityPercent != null ? ` · velocity ${d.redemptionVelocityPercent}%` : ''}
-                          ({d.transactionCount} tx)
+                          ({formatNumber(d.transactionCount)} tx)
                         </span>
                       </div>
                       <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden flex gap-0.5">
@@ -185,7 +217,7 @@ export default function AdminAnalyticsPage() {
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
               <h2 className="font-semibold text-slate-800">Top Khách hàng toàn hệ thống</h2>
               {analytics.topCustomers.length === 0 ? (
-                <p className="text-sm text-slate-500">Chưa có khách hàng.</p>
+                <EmptyState title="Chưa có khách hàng." />
               ) : (
                 <div className="overflow-x-auto min-w-0">
                   <table className="w-full min-w-0 text-left text-sm">
@@ -219,19 +251,17 @@ export default function AdminAnalyticsPage() {
         </div>
         <div className="md:hidden divide-y divide-slate-100">
           {anomalies.length === 0 ? (
-            <div className="p-6 text-center text-sm text-slate-500">
-              Không có cảnh báo bất thường nào được ghi nhận.
+            <div className="p-4">
+              <EmptyState title="Không có cảnh báo bất thường nào được ghi nhận." />
             </div>
           ) : (
             anomalies.map((a) => (
               <article key={a.id} className="p-4 space-y-2 min-w-0">
                 <div className="flex items-start justify-between gap-2">
                   <span className="font-mono text-xs font-semibold text-slate-800 break-all">{a.ruleCode}</span>
-                  <span
-                    className={`shrink-0 whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold ${auditResultStyleClass(a.severity)}`}
-                  >
+                  <StatusBadge tone={severityTone(a.severity)} className="shrink-0">
                     {a.severity}
-                  </span>
+                  </StatusBadge>
                 </div>
                 <div className="font-mono text-xs text-slate-500 break-all">
                   Khách hàng: {a.customerId || '-'}
@@ -265,11 +295,7 @@ export default function AdminAnalyticsPage() {
                   <tr key={a.id} className="border-b border-slate-100">
                     <td className="p-4 font-mono text-xs font-semibold text-slate-800 break-all">{a.ruleCode}</td>
                     <td className="p-4">
-                      <span
-                        className={`px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${auditResultStyleClass(a.severity)}`}
-                      >
-                        {a.severity}
-                      </span>
+                      <StatusBadge tone={severityTone(a.severity)}>{a.severity}</StatusBadge>
                     </td>
                     <td className="p-4 font-mono text-xs break-all">{a.customerId || '-'}</td>
                     <td className="p-4 text-slate-700 max-w-md break-words">{a.description}</td>
@@ -283,12 +309,4 @@ export default function AdminAnalyticsPage() {
       </div>
     </div>
   );
-}
-
-function auditResultStyleClass(severity: string) {
-  switch (severity) {
-    case 'HIGH': return 'bg-red-100 text-red-700';
-    case 'MEDIUM': return 'bg-amber-100 text-amber-800';
-    default: return 'bg-slate-100 text-slate-700';
-  }
 }

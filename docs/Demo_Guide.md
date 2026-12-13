@@ -6,16 +6,19 @@ Chỉ dùng **một file `.env` ở thư mục gốc**, tạo từ `.env.example
 
 Database demo phải được cấu hình bằng `POSTGRES_DB` riêng. Không trỏ vào database legacy chưa nâng cấp; script không sửa lịch sử Flyway hoặc xóa volume.
 
-Trên Windows, cài Docker Desktop, Java 25/Maven và Node.js 22+, rồi chạy từ thư mục gốc:
+Trên Windows, cài Docker Desktop, Java 25/Maven và Node.js 22+, rồi khởi động trực tiếp từ thư mục gốc:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\test\demo.ps1
+docker compose up -d --build postgres redis signer core stripe-cli
+Invoke-RestMethod http://127.0.0.1:8080/actuator/health
 ```
 
-Script kiểm tra cấu hình, khởi động/build PostgreSQL, Redis, Signer, Core, tạo database nếu chưa có và chạy frontend. Script tự cài dependency frontend khi thiếu; chế độ `-Verify` cũng cài SDK/MCP khi thiếu. Signer được cài bên trong Docker. Muốn dùng bản build hiện có:
+Mở một cửa sổ PowerShell khác để chạy Frontend Portal:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\test\demo.ps1 -SkipBuild
+cd frontend
+npm ci
+npm run dev
 ```
 
 - Portal: http://localhost:3000/login
@@ -23,43 +26,31 @@ powershell -ExecutionPolicy Bypass -File .\test\demo.ps1 -SkipBuild
 - Admin: dùng `DEFAULT_ADMIN_EMAIL` / `DEFAULT_ADMIN_PASSWORD` trong `.env`.
 - Signer: Core dùng `http://signer:3001` trong Docker; `SIGNER_PORT` chỉ là cổng công bố ra host.
 
-## Dữ liệu mẫu và kiểm tra chức năng
+## Kịch bản kiểm tra chức năng chạy tay
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\test\demo.ps1 -SkipBuild -Verify
-```
-
-Mỗi lần chạy tạo doanh nghiệp và tài khoản mẫu mới, không xóa dữ liệu cũ. Kết quả:
-
-- `.demo/accounts.local.json`: email owner, STAFF và mật khẩu mẫu.
-- `.demo/acceptance.json`: kết quả từng nhóm chức năng và digest thật.
-- `.demo/portal.log`: log frontend nếu script đã khởi động server.
-
-Bộ kiểm tra chạy trong cùng network namespace với Core để kiểm tra webhook loopback. Chỉ cấu hình demo cho phép localhost; địa chỉ private/reserved khác vẫn bị chặn. Kết thúc kiểm tra, receiver tạm dừng và webhook tạm được gỡ; cấu hình URL webhook thật của merchant để nhận sự kiện trong phiên demo thủ công.
+Thực hiện trực tiếp trên Web Portal (`http://localhost:3000`) và AI Client kết nối `@octapoint/mcp-server` (`stdio`):
 
 | Nhóm | Nội dung kiểm tra |
 |---|---|
-| Tenant | Đăng ký, PENDING, từ chối, duyệt và tạm khóa |
-| API key/HMAC | Scope READ, xoay vòng, thu hồi, nonce replay, chữ ký sai |
-| Quyền | STAFF xem dữ liệu, không được ghi; dữ liệu/key cách ly giữa tenant |
-| Điểm | SDK và Portal cấp/đổi điểm, idempotency, không đủ số dư |
-| Rule/hạng | BRONZE → SILVER → GOLD; hệ số 1.2 và 1.5 |
-| Settlement | SETTLED có digest thật, SSE và webhook sau settlement |
-| Webhook | Xác thực HMAC, lỗi receiver, thử lại và giao thành công |
-| Gas quota | Tạm dừng khi hết quota, admin retry, tăng quota và tiếp tục |
-| Analytics | Thống kê, cảnh báo cấp điểm lớn, audit và metrics |
-| Billing | Đổi ba gói cước; hóa đơn dự tính, chế độ SIMULATED |
-| MCP | Bốn công cụ đọc; chuẩn bị thưởng, hủy, xác nhận cấp thưởng và chặn dùng lại token |
-| Admin Sui | Neo hash ledger và tạo báo cáo đối soát |
-
-Sau khi cấp 100 điểm, cấp thêm 120 điểm ở SILVER, cấp 15 điểm ở GOLD rồi đổi 30 điểm, khách `C1` còn **205 điểm**. Khách `C2` dùng để demo quota; khách `C3` dùng để tạo cảnh báo. Xem giao dịch và liên kết Sui Explorer tại `/merchant/history`.
+| Tenant | Đăng ký tại `/register`, duyệt/từ chối/tạm khóa tại `/admin/tenants` |
+| API key/HMAC | Tạo key (`READ` / `ISSUE,REDEEM,READ`), xoay vòng, thu hồi tại `/merchant/api-keys` |
+| Quyền | Tạo tài khoản `STAFF` để chứng minh chế độ chỉ đọc; dữ liệu/key cách ly giữa tenant |
+| Điểm & QR | Dùng ví `/c/<tenant-slug>` tạo mã QR động `opqr1`, quét/cấp/đổi điểm tại `/merchant/transactions` |
+| Rule/hạng | Cấu hình `1000 VND = 1 điểm`, hạng BRONZE → SILVER → GOLD (1.2x / 1.5x) tại `/merchant/rule-config` |
+| Settlement | Kiểm tra `SETTLED`, mã `txDigest` và liên kết Suiscan tại `/merchant/history` & `/admin/settlements` |
+| Webhook | Cấu hình URL webhook tại `/merchant/settings` để nhận sự kiện kèm chữ ký HMAC |
+| Gas quota | Theo dõi quota, admin retry và tăng quota tại `/admin/tenants` & `/admin/settlements` |
+| Analytics | Thống kê, cảnh báo cấp điểm lớn, giải mã audit evidence tại `/merchant/analytics` & `/merchant/audit` |
+| Billing & Modules | Nâng cấp gói, auto-cancel checkout sau 5 phút, Admin cấp gói tại `/admin/billing` và duyệt module tại `/admin/modules` |
+| MCP | Kết nối `mcp-server/dist/index.js` vào AI Client, gọi 5 công cụ đọc và luồng 2 bước `prepare`/`confirm` (`FR-32`) |
+| Admin Sui | Neo hash ledger (`/admin/anchors`) và chạy đối soát DB ↔ Sui (`/admin/reconciliation`) |
 
 Đối soát hiện so sánh toàn bộ account của Signer với ledger trong database. Nếu dùng lại Signer với database khác, `MISMATCH_ALERT` có thể xuất hiện vì ví còn account của các phiên trước; không diễn giải nó thành `MATCHED`. Muốn đối soát một môi trường độc lập, dùng Signer/package riêng cho môi trường đó.
 
 ## Demo trên giao diện
 
-1. Đăng nhập owner từ `.demo/accounts.local.json`, xem tổng quan và lịch sử.
-2. Vào **Tạo giao dịch**, dùng Customer ID mới và Order ID mới để cấp/đổi điểm.
+1. Vào `/register` đăng ký cửa hàng mới, sau đó đăng nhập Admin để duyệt tại `/admin/tenants` (và có thể cấp gói/bật module tại `/admin/billing`, `/admin/modules`).
+2. Đăng nhập owner vào `/merchant/transactions` (hoặc quét QR `opqr1` từ ví `/c/<tenant-slug>`) để cấp/đổi điểm.
 3. Xem **Quy tắc & hạng**, **API key**, **Phân tích & cảnh báo**, **Cài đặt**.
 4. Đăng nhập STAFF để chứng minh chế độ chỉ đọc.
 5. Đăng nhập admin để xem tenant, quota, settlement, audit, báo cáo đối soát và neo hash.

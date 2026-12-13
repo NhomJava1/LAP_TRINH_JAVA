@@ -1,10 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { RefreshButton } from '@/components/RefreshButton';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { apiFetch } from '@/lib/api';
-import { formatPoints } from '@/lib/formatters.mjs';
+import { formatDateTime, formatNumber, formatPoints } from '@/lib/formatters';
 import { collectAnalyticsPanels, formatDailyDate, redemptionRateLabel } from '@/features/analytics/contracts.mjs';
 import { anomalyStatusStyle, buildFraudReviewRequest } from '@/features/admin/contracts.mjs';
 import { useAuthStore } from '@/store/autoStore';
@@ -50,65 +53,55 @@ interface AnomalyItem {
   createdAt: string | null;
 }
 
-const statusToneClass: Record<string, string> = {
-  warning: 'bg-amber-100 text-amber-800',
-  success: 'bg-emerald-100 text-emerald-700',
-  danger: 'bg-red-100 text-red-700',
-  neutral: 'bg-slate-100 text-slate-700',
-};
+interface AnalyticsPanelsState {
+  analytics: AnalyticsData | null;
+  anomalies: AnomalyItem[];
+  panelError: string | null;
+}
+
+function anomalyBadgeTone(tone: string): StatusTone {
+  if (tone === 'warning' || tone === 'success' || tone === 'danger') return tone;
+  return 'neutral';
+}
 
 export default function MerchantAnalyticsPage() {
   const role = useAuthStore((state) => state.role);
-  const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
-  const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
-  const loadPanels = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const { data, setData, loading, error, setError, reload } = useAsyncResource<AnalyticsPanelsState>(
+    async () => {
       const { analytics: anaPanel, anomalies: anomPanel } = await collectAnalyticsPanels({
         analytics: apiFetch<AnalyticsData>('/api/portal/analytics'),
         anomalies: apiFetch<AnomalyItem[]>('/api/portal/anomalies'),
       });
-      setAnalytics(anaPanel.value ?? null);
-      setAnomalies(anomPanel.value ?? []);
+      let panelError: string | null = null;
       if (anaPanel.error && anomPanel.error) {
-        setError(anaPanel.error.message);
+        panelError = anaPanel.error.message;
       } else if (anaPanel.error) {
-        setError(`Lỗi tải Analytics: ${anaPanel.error.message}`);
+        panelError = `Lỗi tải Analytics: ${anaPanel.error.message}`;
       } else if (anomPanel.error) {
-        setError(`Lỗi tải Cảnh báo: ${anomPanel.error.message}`);
+        panelError = `Lỗi tải Cảnh báo: ${anomPanel.error.message}`;
       }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      return {
+        analytics: anaPanel.value ?? null,
+        anomalies: anomPanel.value ?? [],
+        panelError,
+      };
+    },
+    {
+      initialData: {
+        analytics: null,
+        anomalies: [],
+        panelError: null,
+      },
+      fallbackError: 'Không thể tải Analytics & Anomaly Alerts.',
+    },
+  );
 
-  useEffect(() => {
-    let active = true;
-    collectAnalyticsPanels({
-      analytics: apiFetch<AnalyticsData>('/api/portal/analytics'),
-      anomalies: apiFetch<AnomalyItem[]>('/api/portal/anomalies'),
-    })
-      .then(({ analytics: anaPanel, anomalies: anomPanel }) => {
-        if (!active) return;
-        setAnalytics(anaPanel.value ?? null);
-        setAnomalies(anomPanel.value ?? []);
-        if (anaPanel.error) setError(anaPanel.error.message);
-        else if (anomPanel.error) setError(anomPanel.error.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { analytics, anomalies, panelError } = data;
+  const activeError = error ?? panelError;
 
   const handleReview = async (alert: AnomalyItem, action: 'RELEASE' | 'REJECT' | 'DISMISS') => {
     setBusyId(alert.id);
@@ -125,7 +118,7 @@ export default function MerchantAnalyticsPage() {
         body: JSON.stringify(payload),
       });
       setMessage(`Đã xử lý cảnh báo ${alert.id} -> ${res.status}.`);
-      await loadPanels();
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Xử lý cảnh báo thất bại.');
     } finally {
@@ -133,7 +126,9 @@ export default function MerchantAnalyticsPage() {
     }
   };
 
-  if (loading) return <div className="text-slate-500">Đang tải Analytics &amp; Anomaly Alerts...</div>;
+  if (loading && !analytics && anomalies.length === 0) {
+    return <div className="text-slate-500">Đang tải Analytics &amp; Anomaly Alerts...</div>;
+  }
 
   const maxDaily = Math.max(
     1,
@@ -143,29 +138,31 @@ export default function MerchantAnalyticsPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="space-y-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Phân tích Điểm &amp; Cảnh báo Gian lận (FR-19 &amp; FR-22)</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Theo dõi xu hướng phát hành / đổi điểm theo ngày, khách hàng nổi bật và xử lý giao dịch bất thường.
-          </p>
-        </div>
-        <div className="flex justify-end">
-          <RefreshButton onClick={() => void loadPanels()} loading={loading} />
-        </div>
-      </div>
+      <PageHeader
+        title="Phân tích Điểm & Cảnh báo Gian lận (FR-19 & FR-22)"
+        subtitle="Theo dõi xu hướng phát hành / đổi điểm theo ngày, khách hàng nổi bật và xử lý giao dịch bất thường."
+        onRefresh={() => void reload()}
+        refreshing={loading}
+      />
 
       <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
-      <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
+      <FeedbackBanner
+        tone="error"
+        message={activeError}
+        onDismiss={() => {
+          setError(null);
+          setData((prev) => ({ ...prev, panelError: null }));
+        }}
+      />
 
       {analytics && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
               <div className="text-xs font-medium text-slate-500 uppercase">Tổng giao dịch</div>
-              <div className="text-2xl xl:text-3xl font-bold text-slate-900 mt-2 break-words">{analytics.totalTransactions}</div>
+              <div className="text-2xl xl:text-3xl font-bold text-slate-900 mt-2 break-words">{formatNumber(analytics.totalTransactions)}</div>
               <div className="text-xs text-slate-500 mt-1 break-words">
-                {analytics.issueTransactions} Issue • {analytics.redeemTransactions} Redeem
+                {formatNumber(analytics.issueTransactions)} Issue • {formatNumber(analytics.redeemTransactions)} Redeem
               </div>
             </div>
             <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
@@ -206,10 +203,10 @@ export default function MerchantAnalyticsPage() {
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-slate-600 font-medium">
                         <span>{formatDailyDate(d.date)}</span>
                         <span className="break-words">
-                          +{d.issuedPoints} / -{d.redeemedPoints}
-                          {d.expiredPoints != null ? ` / -${d.expiredPoints} hết hạn` : ''}
+                          +{formatNumber(d.issuedPoints)} / -{formatNumber(d.redeemedPoints)}
+                          {d.expiredPoints != null ? ` / -${formatNumber(d.expiredPoints)} hết hạn` : ''}
                           {d.redemptionVelocityPercent != null ? ` · velocity ${d.redemptionVelocityPercent}%` : ''}
-                          {' '}({d.transactionCount} tx)
+                          {' '}({formatNumber(d.transactionCount)} tx)
                         </span>
                       </div>
                       <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden flex gap-0.5">
@@ -279,32 +276,26 @@ export default function MerchantAnalyticsPage() {
         {/* Mobile card view */}
         <div className="md:hidden divide-y divide-slate-100">
           {anomalies.length === 0 ? (
-            <div className="p-6 text-center text-sm text-slate-500">
-              Không có cảnh báo bất thường nào được ghi nhận.
+            <div className="p-4">
+              <EmptyState title="Không có cảnh báo bất thường nào được ghi nhận." />
             </div>
           ) : (
             anomalies.map((a) => {
-              const tone = anomalyStatusStyle(a.status);
+              const tone = anomalyBadgeTone(anomalyStatusStyle(a.status));
               return (
                 <article key={a.id} className="p-4 space-y-3 text-xs">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-mono font-semibold text-slate-800 break-all">{a.ruleCode}</div>
-                      <div className="text-slate-400">v{a.version ?? 0} · {a.createdAt ? new Date(a.createdAt).toLocaleString('vi-VN') : '-'}</div>
+                      <div className="text-slate-400">v{a.version ?? 0} · {formatDateTime(a.createdAt, '-')}</div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      <span
-                        className={`px-2 py-0.5 rounded font-semibold ${
-                          a.severity === 'HIGH'
-                            ? 'bg-red-100 text-red-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
+                      <StatusBadge tone={a.severity === 'HIGH' ? 'danger' : 'warning'} className="rounded px-2">
                         {a.severity}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded font-semibold ${statusToneClass[tone] ?? statusToneClass.neutral}`}>
+                      </StatusBadge>
+                      <StatusBadge tone={tone} className="rounded px-2">
                         {a.status}
-                      </span>
+                      </StatusBadge>
                     </div>
                   </div>
                   <dl className="grid grid-cols-1 gap-2">
@@ -391,7 +382,7 @@ export default function MerchantAnalyticsPage() {
                 </tr>
               ) : (
                 anomalies.map((a) => {
-                  const tone = anomalyStatusStyle(a.status);
+                  const tone = anomalyBadgeTone(anomalyStatusStyle(a.status));
                   return (
                     <tr key={a.id} className="border-b border-slate-100 align-top">
                       <td className="p-4 font-mono text-xs font-semibold text-slate-800">
@@ -399,15 +390,9 @@ export default function MerchantAnalyticsPage() {
                         <div className="text-slate-400">v{a.version ?? 0}</div>
                       </td>
                       <td className="p-4">
-                        <span
-                          className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                            a.severity === 'HIGH'
-                              ? 'bg-red-100 text-red-700'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
+                        <StatusBadge tone={a.severity === 'HIGH' ? 'danger' : 'warning'} className="rounded px-2">
                           {a.severity}
-                        </span>
+                        </StatusBadge>
                       </td>
                       <td className="p-4 font-mono text-xs break-all">{a.customerId || '-'}</td>
                       <td className="p-4 text-slate-700 text-xs max-w-md break-words">
@@ -419,11 +404,11 @@ export default function MerchantAnalyticsPage() {
                         )}
                       </td>
                       <td className="p-4 text-xs">
-                        <span className={`px-2 py-0.5 rounded font-semibold ${statusToneClass[tone] ?? statusToneClass.neutral}`}>
+                        <StatusBadge tone={tone} className="rounded px-2">
                           {a.status}
-                        </span>
+                        </StatusBadge>
                         <div className="text-slate-400 mt-1">
-                          {a.createdAt ? new Date(a.createdAt).toLocaleString('vi-VN') : '-'}
+                          {formatDateTime(a.createdAt, '-')}
                         </div>
                       </td>
                       <td className="p-4 text-xs min-w-[220px] space-y-1.5">

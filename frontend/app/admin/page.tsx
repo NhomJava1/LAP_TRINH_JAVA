@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { RefreshButton } from '@/components/RefreshButton';
-import { apiFetch } from '@/lib/api';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
 import { explorerTxUrl } from '@/features/credits/history.mjs';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
+import { apiFetch } from '@/lib/api';
+import { formatNumber } from '@/lib/formatters';
 
 interface AdminDashboard {
   totalTenants: number;
@@ -68,76 +72,65 @@ interface SettlementItem {
   settledAt: string | null;
 }
 
+interface AdminDashboardPayload {
+  dashboard: AdminDashboard | null;
+  metrics: MetricsSummary | null;
+  reconcileReports: ReconciliationReport[];
+  anchors: LedgerAnchor[];
+  settlements: SettlementItem[];
+}
+
+function settlementTone(status: SettlementItem['status']): StatusTone {
+  if (status === 'SETTLED') return 'success';
+  if (status === 'PENDING' || status === 'PAUSED_GAS_QUOTA') return 'warning';
+  return 'danger';
+}
+
+function reconcileTone(status: string): StatusTone {
+  if (status === 'MATCHED') return 'success';
+  if (status === 'MISMATCH_ALERT') return 'danger';
+  return 'neutral';
+}
+
 export default function AdminDashboardPage() {
-  const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
-  const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
-  const [reconcileReports, setReconcileReports] = useState<ReconciliationReport[]>([]);
-  const [anchors, setAnchors] = useState<LedgerAnchor[]>([]);
-  const [settlements, setSettlements] = useState<SettlementItem[]>([]);
   const [filterStatus, setFilterStatus] = useState<string>('');
-  const [loading, setLoading] = useState(true);
+  const filterStatusRef = useRef<string>('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
-  const loadData = async (statusFilter = filterStatus) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
-      const [dash, met, rec, anc, sett] = await Promise.all([
+  const { data, loading, error, setError, reload } = useAsyncResource<AdminDashboardPayload>(
+    async () => {
+      const currentStatus = filterStatusRef.current;
+      const qs = currentStatus ? `?status=${encodeURIComponent(currentStatus)}` : '';
+      const [dashboard, metrics, reconcileReports, anchors, settlements] = await Promise.all([
         apiFetch<AdminDashboard>('/api/admin/dashboard'),
         apiFetch<MetricsSummary>('/api/admin/metrics-summary'),
         apiFetch<ReconciliationReport[]>('/api/admin/reconcile/reports'),
         apiFetch<LedgerAnchor[]>('/api/admin/anchors'),
         apiFetch<SettlementItem[]>(`/api/admin/settlements${qs}`),
       ]);
-      setDashboard(dash);
-      setMetrics(met);
-      setReconcileReports(rec);
-      setAnchors(anc);
-      setSettlements(sett);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu Admin');
-    } finally {
-      setLoading(false);
-    }
-  };
+      return { dashboard, metrics, reconcileReports, anchors, settlements };
+    },
+    {
+      initialData: {
+        dashboard: null,
+        metrics: null,
+        reconcileReports: [],
+        anchors: [],
+        settlements: [],
+      },
+      fallbackError: 'Không thể tải dữ liệu Admin',
+    },
+  );
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      apiFetch<AdminDashboard>('/api/admin/dashboard'),
-      apiFetch<MetricsSummary>('/api/admin/metrics-summary'),
-      apiFetch<ReconciliationReport[]>('/api/admin/reconcile/reports'),
-      apiFetch<LedgerAnchor[]>('/api/admin/anchors'),
-      apiFetch<SettlementItem[]>('/api/admin/settlements'),
-    ])
-      .then(([dash, met, rec, anc, sett]) => {
-        if (!active) return;
-        setDashboard(dash);
-        setMetrics(met);
-        setReconcileReports(rec);
-        setAnchors(anc);
-        setSettlements(sett);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu Admin');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { dashboard, metrics, reconcileReports, anchors, settlements } = data;
 
   const handleRetry = async (eventId: string) => {
     setRetryingId(eventId);
     setError(null);
     try {
       await apiFetch(`/api/admin/settlements/${eventId}/retry`, { method: 'POST' });
-      await loadData(filterStatus);
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Retry thất bại');
     } finally {
@@ -150,7 +143,7 @@ export default function AdminDashboardPage() {
     setError(null);
     try {
       await apiFetch('/api/admin/reconcile', { method: 'POST' });
-      await loadData(filterStatus);
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Đối soát thất bại');
     } finally {
@@ -163,7 +156,7 @@ export default function AdminDashboardPage() {
     setError(null);
     try {
       await apiFetch('/api/admin/anchors', { method: 'POST' });
-      await loadData(filterStatus);
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Neo hash lên Sui thất bại');
     } finally {
@@ -178,21 +171,18 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="admin-dashboard max-w-6xl mx-auto space-y-6">
-      <div className="space-y-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Admin Dashboard &amp; Sui Settlement</h1>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {dashboard ? (
-            <span className="inline-flex px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-800 whitespace-nowrap">
+      <PageHeader
+        title="Admin Dashboard & Sui Settlement"
+        badge={
+          dashboard ? (
+            <StatusBadge tone="neutral" className="px-3 py-1 bg-slate-200 text-slate-800">
               Mode: {dashboard.settlementMode}
-            </span>
-          ) : (
-            <span />
-          )}
-          <RefreshButton onClick={() => loadData(filterStatus)} loading={loading} />
-        </div>
-      </div>
+            </StatusBadge>
+          ) : undefined
+        }
+        onRefresh={() => void reload()}
+        refreshing={loading}
+      />
 
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
@@ -200,24 +190,26 @@ export default function AdminDashboardPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
             <div className="text-xs font-medium text-slate-500 uppercase">Tổng số Tenant</div>
-            <div className="text-3xl font-bold text-slate-900 mt-2">{dashboard.totalTenants}</div>
+            <div className="text-3xl font-bold text-slate-900 mt-2">{formatNumber(dashboard.totalTenants)}</div>
             <div className="text-xs text-amber-700 mt-1 break-words">
-              {dashboard.pendingTenants} chờ duyệt • {dashboard.approvedTenants} đã duyệt
+              {formatNumber(dashboard.pendingTenants)} chờ duyệt • {formatNumber(dashboard.approvedTenants)} đã duyệt
             </div>
           </div>
           <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
             <div className="text-xs font-medium text-slate-500 uppercase">Tổng giao dịch Ledger</div>
-            <div className="text-3xl font-bold text-blue-600 mt-2">{dashboard.totalTransactions}</div>
+            <div className="text-3xl font-bold text-blue-600 mt-2">{formatNumber(dashboard.totalTransactions)}</div>
           </div>
           <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
             <div className="text-xs font-medium text-slate-500 uppercase">Đã Settle (Sui)</div>
-            <div className="text-3xl font-bold text-emerald-600 mt-2">{dashboard.settledSettlements}</div>
-            <div className="text-xs text-slate-500 mt-1 break-words">Đang chờ (PENDING): {dashboard.pendingSettlements}</div>
+            <div className="text-3xl font-bold text-emerald-600 mt-2">{formatNumber(dashboard.settledSettlements)}</div>
+            <div className="text-xs text-slate-500 mt-1 break-words">
+              Đang chờ (PENDING): {formatNumber(dashboard.pendingSettlements)}
+            </div>
           </div>
           <div className="min-w-0 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
             <div className="text-xs font-medium text-slate-500 uppercase">FAILED / PAUSED GAS</div>
             <div className="text-3xl font-bold text-red-600 mt-2">
-              {dashboard.failedSettlements} / {dashboard.pausedGasSettlements ?? 0}
+              {formatNumber(dashboard.failedSettlements)} / {formatNumber(dashboard.pausedGasSettlements ?? 0)}
             </div>
             <div className="text-xs text-slate-500 mt-1 break-words">Hỗ trợ Retry thủ công (FR-33)</div>
           </div>
@@ -230,27 +222,27 @@ export default function AdminDashboardPage() {
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3 text-center">
             <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">Issue OK</div>
-              <div className="text-lg font-bold text-slate-900">{metrics.creditsIssuedCount}</div>
+              <div className="text-lg font-bold text-slate-900">{formatNumber(metrics.creditsIssuedCount)}</div>
             </div>
             <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">Redeem OK</div>
-              <div className="text-lg font-bold text-slate-900">{metrics.creditsRedeemedCount}</div>
+              <div className="text-lg font-bold text-slate-900">{formatNumber(metrics.creditsRedeemedCount)}</div>
             </div>
             <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">HMAC Rejected</div>
-              <div className="text-lg font-bold text-amber-700">{metrics.hmacRejectedCount}</div>
+              <div className="text-lg font-bold text-amber-700">{formatNumber(metrics.hmacRejectedCount)}</div>
             </div>
             <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">Settled</div>
-              <div className="text-lg font-bold text-emerald-700">{metrics.settlementSettledCount}</div>
+              <div className="text-lg font-bold text-emerald-700">{formatNumber(metrics.settlementSettledCount)}</div>
             </div>
             <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">Settled Fail</div>
-              <div className="text-lg font-bold text-red-700">{metrics.settlementFailedCount}</div>
+              <div className="text-lg font-bold text-red-700">{formatNumber(metrics.settlementFailedCount)}</div>
             </div>
             <div className="min-w-0 p-2.5 bg-slate-50 rounded-lg">
               <div className="text-xs text-slate-500">Anomalies</div>
-              <div className="text-lg font-bold text-purple-700">{metrics.anomaliesDetectedCount}</div>
+              <div className="text-lg font-bold text-purple-700">{formatNumber(metrics.anomaliesDetectedCount)}</div>
             </div>
           </div>
         </div>
@@ -271,17 +263,19 @@ export default function AdminDashboardPage() {
           </div>
           <div className="divide-y divide-slate-100 text-xs">
             {reconcileReports.length === 0 ? (
-              <div className="p-5 text-center text-slate-500">Chưa có báo cáo đối soát nào.</div>
+              <div className="p-4">
+                <EmptyState title="Chưa có báo cáo đối soát nào." />
+              </div>
             ) : (
               reconcileReports.slice(0, 5).map((r) => (
                 <div key={r.id} className="p-4 space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-slate-600 break-all">{r.id}</span>
-                    <span className="px-2 py-0.5 rounded font-semibold bg-emerald-100 text-emerald-700">{r.status}</span>
+                    <StatusBadge tone={reconcileTone(r.status)}>{r.status}</StatusBadge>
                   </div>
                   <div className="text-slate-700 break-words">{r.details}</div>
                   <div className="text-slate-500 break-words">
-                    DB Issue: {r.dbSettledIssuePoints} • Chain: {r.chainBalanceValue} • Delta: {r.deltaPoints}
+                    DB Issue: {formatNumber(r.dbSettledIssuePoints)} • Chain: {formatNumber(r.chainBalanceValue)} • Delta: {formatNumber(r.deltaPoints)}
                   </div>
                 </div>
               ))
@@ -302,23 +296,26 @@ export default function AdminDashboardPage() {
           </div>
           <div className="divide-y divide-slate-100 text-xs">
             {anchors.length === 0 ? (
-              <div className="p-5 text-center text-slate-500">Chưa có bản ghi neo hash nào.</div>
+              <div className="p-4">
+                <EmptyState title="Chưa có bản ghi neo hash nào." />
+              </div>
             ) : (
-              anchors.slice(0, 5).map((a) => (
-                <div key={a.id} className="p-4 space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-slate-700 break-all">{a.id} ({a.entryCount} entries)</span>
-                    <span className="px-2 py-0.5 rounded font-semibold bg-blue-100 text-blue-700">{a.status}</span>
-                  </div>
-                  <div className="font-mono text-slate-600 truncate">SHA-256: {a.batchSha256Hash}</div>
-                  <div className="font-mono break-all">
-                    Sui Tx:{' '}
-                    {a.suiTxDigest.startsWith('mock_') || a.suiTxDigest.startsWith('anchor_') ? (
-                      <span>{a.suiTxDigest} (chưa xác minh on-chain)</span>
-                    ) : (
-                      explorerTxUrl(a.suiTxDigest) ? (
+              anchors.slice(0, 5).map((a) => {
+                const txUrl = explorerTxUrl(a.suiTxDigest);
+                return (
+                  <div key={a.id} className="p-4 space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-slate-700 break-all">
+                        {a.id} ({formatNumber(a.entryCount)} entries)
+                      </span>
+                      <StatusBadge tone="info">{a.status}</StatusBadge>
+                    </div>
+                    <div className="font-mono text-slate-600 truncate">SHA-256: {a.batchSha256Hash}</div>
+                    <div className="font-mono break-all">
+                      Sui Tx:{' '}
+                      {txUrl ? (
                         <a
-                          href={explorerTxUrl(a.suiTxDigest)!}
+                          href={txUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-blue-600 hover:underline break-all"
@@ -327,11 +324,11 @@ export default function AdminDashboardPage() {
                         </a>
                       ) : (
                         <span>{a.suiTxDigest} (chưa xác minh on-chain)</span>
-                      )
-                    )}
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -346,8 +343,9 @@ export default function AdminDashboardPage() {
                 key={st || 'ALL'}
                 aria-pressed={filterStatus === st}
                 onClick={() => {
+                  filterStatusRef.current = st;
                   setFilterStatus(st);
-                  loadData(st);
+                  void reload();
                 }}
                 className={`admin-settlement-filter px-3 py-1 rounded-md font-medium ${filterStatus === st
                   ? 'bg-slate-900 text-white'
@@ -361,7 +359,9 @@ export default function AdminDashboardPage() {
         </div>
 
         {settlements.length === 0 ? (
-          <div className="admin-settlement-empty">Chưa có sự kiện settlement nào.</div>
+          <div className="p-4">
+            <EmptyState title="Chưa có sự kiện settlement nào." className="admin-settlement-empty" />
+          </div>
         ) : (
           <>
             <div className="admin-settlement-cards">
@@ -372,16 +372,7 @@ export default function AdminDashboardPage() {
                       <span>Event ID</span>
                       <strong>{s.id}</strong>
                     </div>
-                    <span
-                      className={`px-2 py-0.5 rounded text-xs font-semibold ${s.status === 'SETTLED'
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : s.status === 'PENDING' || s.status === 'PAUSED_GAS_QUOTA'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-red-100 text-red-700'
-                        }`}
-                    >
-                      {s.status}
-                    </span>
+                    <StatusBadge tone={settlementTone(s.status)}>{s.status}</StatusBadge>
                   </div>
                   <dl className="admin-settlement-fields">
                     <div>
@@ -398,7 +389,7 @@ export default function AdminDashboardPage() {
                     </div>
                     <div>
                       <dt>Gas (MIST)</dt>
-                      <dd>{s.gasUsedMist ?? '-'}</dd>
+                      <dd>{s.gasUsedMist != null ? formatNumber(s.gasUsedMist) : '-'}</dd>
                     </div>
                     <div className="admin-settlement-digest">
                       <dt>Sui Digest / Lỗi</dt>
@@ -459,18 +450,9 @@ export default function AdminDashboardPage() {
                       <td className="p-4 font-medium">{s.eventType}</td>
                       <td className="p-4 font-mono text-xs">{s.customerId || '-'}</td>
                       <td className="p-4 font-mono text-xs">{s.chainSeq ?? '-'}</td>
-                      <td className="p-4 font-mono text-xs">{s.gasUsedMist ?? '-'}</td>
+                      <td className="p-4 font-mono text-xs">{s.gasUsedMist != null ? formatNumber(s.gasUsedMist) : '-'}</td>
                       <td className="p-4">
-                        <span
-                          className={`px-2 py-0.5 rounded text-xs font-semibold ${s.status === 'SETTLED'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : s.status === 'PENDING' || s.status === 'PAUSED_GAS_QUOTA'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-red-100 text-red-700'
-                            }`}
-                        >
-                          {s.status}
-                        </span>
+                        <StatusBadge tone={settlementTone(s.status)}>{s.status}</StatusBadge>
                       </td>
                       <td className="p-4 text-xs font-mono max-w-xs truncate">
                         {s.txDigest ? (

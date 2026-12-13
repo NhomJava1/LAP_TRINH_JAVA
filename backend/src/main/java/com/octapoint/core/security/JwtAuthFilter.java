@@ -47,7 +47,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        applySecurityHeaders(response);
+        applySecurityHeaders(request, response);
 
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
             filterChain.doFilter(request, response);
@@ -180,10 +180,17 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         return null;
     }
 
-    private void applySecurityHeaders(HttpServletResponse response) {
+    private void applySecurityHeaders(HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+        String path = RequestPathSanitizer.canonicalizeForRouting(RequestPathSanitizer.extractRawUri(request));
+        if (path.startsWith("/swagger-ui")) {
+            response.setHeader("Content-Security-Policy",
+                    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
+        } else {
+            response.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+        }
     }
 
     private void sendError(HttpServletResponse response, int status, String code, String message, String correlationId)

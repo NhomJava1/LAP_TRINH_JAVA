@@ -4,12 +4,14 @@
   "description": "OctaPoint MCP Server (FR-17 read-only tools & FR-32 human-confirmed write tools)",
   "type": "module",
   "main": "./dist/index.js",
+  "bin": {
+    "octapoint-mcp": "./dist/index.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "start": "node dist/index.js",
-    "test": "tsx --test test/*.test.ts",
-    "demo": "tsx examples/demo-step10.ts"
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.10.0",

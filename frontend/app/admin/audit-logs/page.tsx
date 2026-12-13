@@ -1,9 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
-import { RefreshButton } from '@/components/RefreshButton';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { auditResultStyle } from '@/features/admin/contracts.mjs';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { API_BASE, apiFetch } from '@/lib/api';
+import { formatDateTime } from '@/lib/formatters';
 import { useAuthStore } from '@/store/autoStore';
 
 interface AuditLogItem {
@@ -22,9 +26,14 @@ interface AuditLogItem {
 
 export default function AdminAuditLogsPage() {
   const { token } = useAuthStore();
-  const [logs, setLogs] = useState<AuditLogItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+
+  const { data: logs, loading, error, setError, reload } = useAsyncResource<AuditLogItem[]>(
+    () => apiFetch<AuditLogItem[]>('/api/admin/audit-logs'),
+    {
+      initialData: [],
+      fallbackError: 'Không thể tải audit logs',
+    },
+  );
 
   const exportLogs = async (format: 'csv' | 'json') => {
     setError(null);
@@ -45,47 +54,13 @@ export default function AdminAuditLogsPage() {
     }
   };
 
-  const loadLogs = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await apiFetch<AuditLogItem[]>('/api/admin/audit-logs');
-      setLogs(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải audit logs');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    let active = true;
-    apiFetch<AuditLogItem[]>('/api/admin/audit-logs')
-      .then((data) => {
-        if (active) setLogs(data);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Không thể tải audit logs');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   return (
     <div className="admin-audit-page max-w-6xl mx-auto space-y-6">
-      <div className="space-y-3">
-        <div className="admin-audit-heading min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">Audit Logs Hệ thống</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Truy vết các thao tác quản trị, phát hành/thu hồi API key, chữ ký sai và replay attack (FR-15).
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+      <PageHeader
+        title="Audit Logs Hệ thống"
+        subtitle="Truy vết các thao tác quản trị, phát hành/thu hồi API key, chữ ký sai và replay attack (FR-15)."
+        actions={
+          <>
             <button
               type="button"
               onClick={() => void exportLogs('csv')}
@@ -100,17 +75,21 @@ export default function AdminAuditLogsPage() {
             >
               Xuất JSON
             </button>
-          </div>
-          <RefreshButton onClick={loadLogs} loading={loading} className="admin-audit-refresh" />
-        </div>
-      </div>
+          </>
+        }
+        onRefresh={() => void reload()}
+        refreshing={loading}
+        refreshClassName="admin-audit-refresh"
+      />
 
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
 
       {loading ? (
         <div className="admin-audit-state">Đang tải...</div>
       ) : logs.length === 0 ? (
-        <div className="admin-audit-state">Chưa có bản ghi audit nào.</div>
+        <div className="admin-audit-state">
+          <EmptyState title="Chưa có bản ghi audit nào." />
+        </div>
       ) : (
         <div className="admin-audit-cards" aria-label="Bản ghi nhật ký kiểm toán">
           {logs.map((log) => (
@@ -119,18 +98,15 @@ export default function AdminAuditLogsPage() {
                 <div className="admin-audit-timestamp">
                   <span>Thời gian</span>
                   <time dateTime={log.createdAt ?? undefined}>
-                    {log.createdAt ? new Date(log.createdAt).toLocaleString('vi-VN') : '-'}
+                    {formatDateTime(log.createdAt, '-')}
                   </time>
                 </div>
-                <span
-                  className={`admin-audit-result px-2 py-0.5 rounded font-semibold ${
-                    log.result === 'SUCCESS'
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : 'bg-red-100 text-red-700'
-                  }`}
+                <StatusBadge
+                  tone={auditResultStyle(log.result) as StatusTone}
+                  className="admin-audit-result"
                 >
                   {log.result}
-                </span>
+                </StatusBadge>
               </div>
               <dl className="admin-audit-fields">
                 <div>
@@ -195,7 +171,7 @@ export default function AdminAuditLogsPage() {
               logs.map((log) => (
                 <tr key={log.id} className="border-b border-slate-100 hover:bg-slate-50">
                   <td className="p-3.5 text-slate-500 whitespace-nowrap">
-                    {log.createdAt ? new Date(log.createdAt).toLocaleString('vi-VN') : '-'}
+                    {formatDateTime(log.createdAt, '-')}
                   </td>
                   <td className="p-3.5">
                     <div className="font-medium text-slate-900">{log.actor}</div>
@@ -206,15 +182,9 @@ export default function AdminAuditLogsPage() {
                     {log.targetType}: {log.targetId || '-'}
                   </td>
                   <td className="p-3.5">
-                    <span
-                      className={`px-2 py-0.5 rounded font-semibold ${
-                        log.result === 'SUCCESS'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-red-100 text-red-700'
-                      }`}
-                    >
+                    <StatusBadge tone={auditResultStyle(log.result) as StatusTone}>
                       {log.result}
-                    </span>
+                    </StatusBadge>
                   </td>
                   <td className="p-3.5 text-slate-600 max-w-sm truncate" title={log.details || ''}>
                     {log.details || '-'}

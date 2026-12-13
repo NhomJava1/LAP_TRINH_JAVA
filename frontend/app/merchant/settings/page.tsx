@@ -1,9 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { EmptyState } from '@/components/EmptyState';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
+import { PageHeader } from '@/components/PageHeader';
+import { StatusBadge, type StatusTone } from '@/components/StatusBadge';
+import { useAsyncResource } from '@/hooks/useAsyncResource';
 import { apiFetch } from '@/lib/api';
+import { formatDateTime } from '@/lib/formatters';
 import { collectPanelResults } from '@/features/settings/panels.mjs';
 
 interface WebhookConfig {
@@ -40,6 +45,12 @@ interface IdentityLinkItem {
   lastLoginAt?: string | null;
 }
 
+function deliveryTone(status: string): StatusTone {
+  if (status === 'DELIVERED' || status === 'SUCCESS') return 'success';
+  if (status === 'FAILED') return 'danger';
+  return 'neutral';
+}
+
 export default function MerchantSettingsPage() {
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
@@ -52,10 +63,8 @@ export default function MerchantSettingsPage() {
   const [staffEmail, setStaffEmail] = useState('');
   const [staffPassword, setStaffPassword] = useState('');
 
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [panelErrors, setPanelErrors] = useState<{ webhook: string | null; deliveries: string | null; staff: string | null }>({ webhook: null, deliveries: null, staff: null });
 
   const applyPanelResults = (results: Awaited<ReturnType<typeof collectPanelResults>>) => {
@@ -72,41 +81,25 @@ export default function MerchantSettingsPage() {
     });
   };
 
-  const refreshAll = async () => {
-    const [results, idRes] = await Promise.all([
-      collectPanelResults({
-        webhook: apiFetch<WebhookConfig>('/api/portal/webhook'),
-        deliveries: apiFetch<WebhookDelivery[]>('/api/portal/webhook/deliveries'),
-        staff: apiFetch<StaffItem[]>('/api/portal/staff'),
-      }),
-      apiFetch<IdentityLinkItem[]>('/api/portal/identities').catch(() => [] as IdentityLinkItem[]),
-    ]);
-    applyPanelResults(results);
-    setIdentities(idRes);
-  };
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      collectPanelResults({
-        webhook: apiFetch<WebhookConfig>('/api/portal/webhook'),
-        deliveries: apiFetch<WebhookDelivery[]>('/api/portal/webhook/deliveries'),
-        staff: apiFetch<StaffItem[]>('/api/portal/staff'),
-      }),
-      apiFetch<IdentityLinkItem[]>('/api/portal/identities').catch(() => [] as IdentityLinkItem[]),
-    ])
-      .then(([results, idRes]) => {
-        if (!active) return;
-        applyPanelResults(results);
-        setIdentities(idRes);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { loading, error, setError, reload: refreshAll } = useAsyncResource<boolean>(
+    async () => {
+      const [results, idRes] = await Promise.all([
+        collectPanelResults({
+          webhook: apiFetch<WebhookConfig>('/api/portal/webhook'),
+          deliveries: apiFetch<WebhookDelivery[]>('/api/portal/webhook/deliveries'),
+          staff: apiFetch<StaffItem[]>('/api/portal/staff'),
+        }),
+        apiFetch<IdentityLinkItem[]>('/api/portal/identities').catch(() => [] as IdentityLinkItem[]),
+      ]);
+      applyPanelResults(results);
+      setIdentities(idRes);
+      return true;
+    },
+    {
+      initialData: false,
+      fallbackError: 'Không thể tải cài đặt Merchant.',
+    },
+  );
 
   const handleSaveWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,15 +162,15 @@ export default function MerchantSettingsPage() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Webhook và nhân viên</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Quản lý thông báo giao dịch và tài khoản STAFF chỉ đọc.
-        </p>
-        <Link href="/merchant/billing" className="mt-3 inline-flex rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50">
-          Quản lý gói dịch vụ và hóa đơn
-        </Link>
-      </div>
+      <PageHeader
+        title="Webhook và nhân viên"
+        subtitle="Quản lý thông báo giao dịch và tài khoản STAFF chỉ đọc."
+        actions={
+          <Link href="/merchant/billing" className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50">
+            Quản lý gói dịch vụ và hóa đơn
+          </Link>
+        }
+      />
 
       <FeedbackBanner tone="success" message={message} onDismiss={() => setMessage(null)} />
       <FeedbackBanner tone="error" message={error} onDismiss={() => setError(null)} />
@@ -237,12 +230,12 @@ export default function MerchantSettingsPage() {
                 <article key={d.id} className="border border-slate-200 rounded-lg p-3 space-y-1.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <span className="font-mono font-semibold text-slate-900 break-all min-w-0">{d.eventId}</span>
-                    <span className="shrink-0 font-semibold text-slate-700">{d.status}</span>
+                    <StatusBadge tone={deliveryTone(d.status)} className="shrink-0">{d.status}</StatusBadge>
                   </div>
                   <div className="text-slate-600 break-all">{d.targetUrl}</div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-slate-500">
                     <span>HTTP / Attempts: {d.lastHttpStatus ?? d.lastError ?? '-'} ({d.attemptCount})</span>
-                    <span>{d.createdAt ? new Date(d.createdAt).toLocaleString('vi-VN') : '-'}</span>
+                    <span>{formatDateTime(d.createdAt, '-')}</span>
                   </div>
                 </article>
               ))}
@@ -265,10 +258,12 @@ export default function MerchantSettingsPage() {
                     <tr key={d.id} className="border-b border-slate-100">
                       <td className="p-2.5 font-mono break-all">{d.eventId}</td>
                       <td className="p-2.5 truncate max-w-[200px]">{d.targetUrl}</td>
-                      <td className="p-2.5 font-semibold">{d.status}</td>
+                      <td className="p-2.5 font-semibold">
+                        <StatusBadge tone={deliveryTone(d.status)}>{d.status}</StatusBadge>
+                      </td>
                       <td className="p-2.5">{d.lastHttpStatus ?? d.lastError ?? '-'} ({d.attemptCount})</td>
                       <td className="p-2.5 text-slate-500">
-                        {d.createdAt ? new Date(d.createdAt).toLocaleString('vi-VN') : '-'}
+                        {formatDateTime(d.createdAt, '-')}
                       </td>
                     </tr>
                   ))}
@@ -328,7 +323,9 @@ export default function MerchantSettingsPage() {
         {/* Mobile card view */}
         <div className="md:hidden divide-y divide-slate-100 border border-slate-200 rounded-lg">
           {staff.length === 0 ? (
-            <div className="p-4 text-center text-xs text-slate-500">Chưa có tài khoản nhân viên nào.</div>
+            <div className="p-3">
+              <EmptyState title="Chưa có tài khoản nhân viên nào." />
+            </div>
           ) : (
             staff.map((u) => (
               <article key={u.id} className="p-3.5 space-y-2 text-xs">
@@ -337,9 +334,9 @@ export default function MerchantSettingsPage() {
                     <div className="font-semibold text-slate-900 break-words">{u.name}</div>
                     <div className="font-mono text-slate-600 break-all mt-0.5">{u.email}</div>
                   </div>
-                  <span className="shrink-0 px-2 py-0.5 rounded font-semibold bg-slate-100 text-slate-700">
+                  <StatusBadge tone="neutral" className="shrink-0 rounded px-2">
                     {u.role}
-                  </span>
+                  </StatusBadge>
                 </div>
                 {u.role === 'STAFF' && (
                   <div className="pt-1">
@@ -387,9 +384,9 @@ export default function MerchantSettingsPage() {
                   <td className="p-3 font-medium text-slate-900">{u.name}</td>
                   <td className="p-3 font-mono text-xs break-all">{u.email}</td>
                   <td className="p-3">
-                    <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
+                    <StatusBadge tone="neutral" className="rounded px-2">
                       {u.role}
-                    </span>
+                    </StatusBadge>
                   </td>
                   <td className="p-3 text-right whitespace-nowrap">
                     {u.role === 'STAFF' && (
@@ -426,7 +423,7 @@ export default function MerchantSettingsPage() {
       <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
         <h2 className="text-lg font-semibold text-slate-800">3. Danh tính OIDC / Enoki zkLogin Đã Liên kết</h2>
         {identities.length === 0 ? (
-          <p className="text-sm text-slate-500">Chưa có danh tính Google / zkLogin nào được liên kết.</p>
+          <EmptyState title="Chưa có danh tính Google / zkLogin nào được liên kết." />
         ) : (
           <div className="space-y-2 text-xs">
             {identities.map((id) => (
@@ -440,7 +437,7 @@ export default function MerchantSettingsPage() {
                   </div>
                   {(id.linkedAt ?? id.lastLoginAt) && (
                     <div className="text-slate-400">
-                      Liên kết: {new Date(id.linkedAt ?? id.lastLoginAt ?? '').toLocaleString('vi-VN')}
+                      Liên kết: {formatDateTime(id.linkedAt ?? id.lastLoginAt, '-')}
                     </div>
                   )}
                 </div>

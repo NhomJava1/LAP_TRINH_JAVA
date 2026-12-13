@@ -1,5 +1,3 @@
-export const TRANSACTION_TYPES = ['ISSUE', 'REDEEM', 'EXPIRE'];
-
 export function transactionTypeLabel(type) {
   switch (type) {
     case 'ISSUE': return 'Cấp điểm';

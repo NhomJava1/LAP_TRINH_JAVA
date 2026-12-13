@@ -545,6 +545,17 @@ class SecurityHardeningTest {
                         .content("{\"code\":\"c1\",\"state\":\"unknown-state\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("INVALID_OIDC_STATE"));
+
+        // Unmapped API paths must return 404 NOT_FOUND with full security headers (never HTTP 500)
+        for (String missingPath : List.of("/api/merchant/balance", "/api/ledger")) {
+            mockMvc.perform(get(missingPath))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error").value("NOT_FOUND"))
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                    .andExpect(header().string("X-Frame-Options", "DENY"))
+                    .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
+                    .andExpect(header().string("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"));
+        }
     }
 
     private String login(String email, String password) throws Exception {
